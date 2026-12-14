@@ -180,6 +180,76 @@ class Tab {
 - **dragGestureRecognizerFactory & heldThumbnailBuilder**: How a thumbnail is picked up to move it, a long press by default, and how it looks while it's held, scaled up and faded a little by default. A recognizer of your own can pick it up sooner, or only by a part of it, such as an avatar, and a builder of your own gets the animation of it being picked up and let go.
 - **Expanded and Thumbnail Views**: Customize how each tab appears in both overview and expanded modes.
 
+### One editor in a sibling bar
+
+Give `TabPageDragSurface` the overview's controller and wrap just the free area of the bar. A drag there uses the expanded pager's own scroll position, physics and direction. Leave buttons and the text field outside it. Listen to `pageProgress` in the bar so only the bar follows every frame.
+
+Set `allowPageSwipes: false` on `TabOverview.builder` to let users turn pages only from the bar. This disables direct paging by touch, trackpad and wheel while keeping the page's own controls, scrolling, pull-to-collapse and programmatic navigation available. It defaults to `true`.
+
+With bar-only paging and no `onTrailingSwipe`, a fast flick can cross several tabs. Touch the bar again to catch the moving page. A quick flick in the same direction adds speed; holding or reversing drops the previous momentum. The pager eases to a stop at a tab, including the first and last.
+
+In this mode, pulling outward at either end stretches the page against increasing resistance, up to a quarter of the viewport. This works even with one tab. During the pull and return, `page` can go below zero or above the last index by the visible stretch divided by the page stride. `trailingProgress` stays zero.
+
+`TabPageProgress.edgeDisplacement` is a `double` in viewport widths: negative before the first tab, positive past the last, in either text direction. It is zero at rest, between tabs and for a trailing destination. To shrink a sibling panel by the same proportion, use `progress.edgeDisplacement.abs() * panelWidth`. The pager already accounts for the gap between pages and edge resistance.
+
+Here each `Document` holds a `title` and a `draft` (`TextEditingController`). There's one `TextField` in the bar. It follows the swipe but keeps editing `settledTab` until the pager lands. The host's `newTab` can add and select a document with `tabs..add(doc)..activeTab = doc`.
+
+```dart
+Widget workspace(TabOverviewController<Document> tabs, VoidCallback newTab) =>
+    Column(
+      children: [
+        Expanded(
+          child: TabOverview<Document>.builder(
+            controller: tabs,
+            tabBuilder: (_, doc) => GestureDetector(
+              onTap: () => tabs.expand(doc),
+              child: Center(child: Text(doc.title)),
+            ),
+            onTrailingSwipe: newTab,
+            trailingPageBuilder: (_) => const Center(child: Text('New tab')),
+          ),
+        ),
+        ValueListenableBuilder<TabPageProgress<Document>?>(
+          valueListenable: tabs.pageProgress,
+          builder: (context, p, _) {
+            if (p == null) return const SizedBox(height: 48);
+            final rtl = Directionality.of(context) == TextDirection.rtl;
+            final dx = p.settledIndex - p.page;
+            return Row(
+              children: [
+                Expanded(
+                  child: ClipRect(
+                    child: FractionalTranslation(
+                      translation: Offset(rtl ? -dx : dx, 0),
+                      child: TextField(controller: p.settledTab.draft),
+                    ),
+                  ),
+                ),
+                TabPageDragSurface<Document>(
+                  controller: tabs,
+                  child: SizedBox(
+                    width: 80,
+                    height: 48,
+                    child: Opacity(
+                      opacity: p.trailingProgress,
+                      child: const Icon(Icons.add),
+                    ),
+                  ),
+                ),
+                IconButton(onPressed: tabs.collapse, icon: const Icon(Icons.grid_view)),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+```
+
+- `pageProgress` is a `ValueListenable<TabPageProgress<T>?>`. Its value is null on the grid, without an active tab, or with no expanded pager attached. Ordinary drags notify synchronously. Changes during build, layout or paint (including attachment and detachment) notify once after the frame, with the latest value. The controller owns the listenable; dispose the controller when done.
+- `page` increases in tab order, from zero (swipe left in LTR, right in RTL). `isScrolling` covers dragging, snapping back or forward, and animated `scrollToTab` or `expand` while expanded. `activeTab` can change mid-swipe; `settledTab` and `settledIndex` stay put until rest. A pointer cancel returns to the settled tab and sets `isCanceled` through that stop. Simply reversing or falling short settles normally.
+- Setting `activeTab` jumps to a settled selection. Inserting, removing or reordering interrupts paging and follows the active tab at its new index. Removing the expanded tab collapses as usual. A new controller starts at its own selection.
+- Only `onTrailingSwipe` enables the extra destination, even with just one tab. `trailingPageBuilder` is optional. `trailingProgress` runs from 0 to 1; `page` can reach `tabs.tabs.length`, so don't use it directly as an index. Use the callback for the action, **not** a progress threshold: reaching 1 while holding can still be reversed. It fires once on landing after a swipe. If the host doesn't change the pages, they turn back to the last real tab.
+
 ## API Overview
 
 ### Classes
@@ -300,6 +370,10 @@ TabOverview<Chat>.builder(
 ```
 
 A part that's a scaled copy of the other, such as a name set bigger, grows or shrinks as it flies, and a message wrapped to another width fades from the one into the other, each keeping its own lines, so no word jumps from line to line. The [chats example](https://github.com/igorkurilenko/tab_overview/tree/main/example/lib/chat_tabs) shows chats as cards that open into their pages this way.
+
+### Heroes shared with a sibling
+
+To fly a `HeroHere` between a tab's page and a sibling, put one `HeroHereSwitcher` around both. Give the two heroes the same tag and different keys. On `TabOverview.builder`, use `flies: (tag) => tag is! DocumentTag` to leave `DocumentTag` heroes to the outer switcher. Change the outer switcher's `switchKey` when the hero changes places. By default the overview handles all tags. Tabs, close buttons and `TabHero` parts always fly inside the overview.
 
 ### Pull to Collapse
 

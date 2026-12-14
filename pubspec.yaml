@@ -17,7 +17,7 @@ dependencies:
   flutter:
     sdk: flutter
   animated_reorderable: ^2.9.0
-  hero_here: ">=1.5.4 <3.0.0"
+  hero_here: ^2.4.0
 
 dev_dependencies:
   flutter_test:
