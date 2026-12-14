@@ -17,7 +17,14 @@ part of 'tab_overview.dart';
 /// The expanded pager, from [TabOverviewController.pageProgress].
 ///
 /// * `page` is fractional, starting at zero, increasing in tab order (a
-///   swipe left in LTR, right in RTL). Edge bounce is clamped.
+///   swipe left in LTR, right in RTL). With [TabOverview.allowPageSwipes]
+///   false and no [TabOverview.onTrailingSwipe], pulling beyond an edge can
+///   take `page` below zero or above the last index, by the visible stretch
+///   divided by the page stride. Other edge bounce is clamped.
+/// * `edgeDisplacement` is the visible stretch in viewport widths, negative
+///   before the first tab and positive past the last, independent of text
+///   direction. Multiply its absolute value by a linked bar's width to
+///   match the pull. It is zero between tabs and on a trailing swipe.
 /// * `settledTab` and `settledIndex` stay on the last real page at rest
 ///   until the pager lands, even as [TabOverviewController.activeTab]
 ///   follows the page crossing the middle.
@@ -29,6 +36,7 @@ part of 'tab_overview.dart';
 ///   `page` can reach the tab count; don't use it as a tab index.
 typedef TabPageProgress<T> = ({
   double page,
+  double edgeDisplacement,
   T settledTab,
   int settledIndex,
   bool isScrolling,

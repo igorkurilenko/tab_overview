@@ -186,6 +186,12 @@ Give `TabPageDragSurface` the overview's controller and wrap just the free area 
 
 Set `allowPageSwipes: false` on `TabOverview.builder` to let users turn pages only from the bar. This disables direct paging by touch, trackpad and wheel while keeping the page's own controls, scrolling, pull-to-collapse and programmatic navigation available. It defaults to `true`.
 
+With bar-only paging and no `onTrailingSwipe`, a fast flick can cross several tabs. Touch the bar again to catch the moving page. A quick flick in the same direction adds speed; holding or reversing drops the previous momentum. The pager eases to a stop at a tab, including the first and last.
+
+In this mode, pulling outward at either end stretches the page against increasing resistance, up to a quarter of the viewport. This works even with one tab. During the pull and return, `page` can go below zero or above the last index by the visible stretch divided by the page stride. `trailingProgress` stays zero.
+
+`TabPageProgress.edgeDisplacement` is a `double` in viewport widths: negative before the first tab, positive past the last, in either text direction. It is zero at rest, between tabs and for a trailing destination. To shrink a sibling panel by the same proportion, use `progress.edgeDisplacement.abs() * panelWidth`. The pager already accounts for the gap between pages and edge resistance.
+
 Here each `Document` holds a `title` and a `draft` (`TextEditingController`). There's one `TextField` in the bar. It follows the swipe but keeps editing `settledTab` until the pager lands. The host's `newTab` can add and select a document with `tabs..add(doc)..activeTab = doc`.
 
 ```dart

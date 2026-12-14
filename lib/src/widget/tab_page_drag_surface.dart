@@ -60,7 +60,7 @@ class _PageDrag extends HorizontalDragGestureRecognizer {
 
   _PageDrag(this.controller, this.context) {
     onlyAcceptDragOnThreshold = true;
-    onDown = (_) => _hold = _position?.hold(() => _hold = null);
+    onDown = (_) => _hold = controller._pages?.holdPage(() => _hold = null);
     onStart = (details) {
       if (_hold == null) return;
       _drag = _position?.drag(details, () => _drag = null);
@@ -69,7 +69,8 @@ class _PageDrag extends HorizontalDragGestureRecognizer {
     };
     onUpdate = (details) => _drag?.update(details);
     onEnd = (details) => _drag?.end(details);
-    onCancel = _cancel;
+    // A tap (no accepted drag) releases a hold at the nearest page.
+    onCancel = () => _hold?.cancel();
   }
 
   ScrollPosition? get _position => controller._pages?.dragTarget?.$1;
@@ -102,14 +103,18 @@ class _PageDrag extends HorizontalDragGestureRecognizer {
   }
 
   void _cancel() {
+    // A second touch may have caught a fling but not started a drag yet.
+    if (_hold == null && _drag == null) return;
+    controller._pages?.cancelDrag();
     _hold?.cancel();
-    if (_drag != null) controller._pages?.cancelDrag();
     _drag?.cancel();
   }
 
   @override
   void dispose() {
-    // If only the surface went away, release the page after the build.
+    // Rejecting a pending gesture in super.dispose must not release it as
+    // a tap. If only the surface went away, cancel after the build.
+    onCancel = null;
     if (_hold != null || _drag != null) scheduleMicrotask(_cancel);
     super.dispose();
   }

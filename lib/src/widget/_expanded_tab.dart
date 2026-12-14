@@ -52,9 +52,10 @@ class _ExpandedTabState<T> extends State<_ExpandedTab<T>>
   @override
   void didUpdateWidget(_ExpandedTab<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if ((oldWidget.overview.onTrailingSwipe != null) != _hasTrailingPage) {
+    if (!_linkedPaging) _fling.stop();
+    if ((oldWidget.overview.onTrailingSwipe != null) != hasTrailingPage) {
       _renderPages?.markNeedsLayout();
-      if (!_hasTrailingPage) {
+      if (!hasTrailingPage) {
         _swiping = false;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (_current &&
@@ -76,7 +77,14 @@ class _ExpandedTabState<T> extends State<_ExpandedTab<T>>
   bool get _current =>
       mounted && identical(controller._pages, this) && controller.expanded;
 
-  bool get _hasTrailingPage => overview.onTrailingSwipe != null;
+  @override
+  bool get hasTrailingPage => overview.onTrailingSwipe != null;
+
+  // A trailing destination is an action. Keep it a deliberate single turn.
+  bool get _linkedPaging => !overview.allowPageSwipes && !hasTrailingPage;
+  final _fling = _LinkedPageFling();
+  bool _holding = false;
+  double? _cancelWidth;
 
   // A jump, such as one for a tab inserted before the active tab, is one
   // change of selection, not a swipe. Its scroll notifications still have
@@ -86,6 +94,8 @@ class _ExpandedTabState<T> extends State<_ExpandedTab<T>>
 
   @override
   void jumpToPage(int page, {bool canceled = false}) {
+    _cancelWidth = null;
+    _fling.stop();
     _swiping = false;
     _jumpingTo = page;
     try {
@@ -117,6 +127,8 @@ class _ExpandedTabState<T> extends State<_ExpandedTab<T>>
     required Duration duration,
     required Curve curve,
   }) {
+    _cancelWidth = null;
+    _fling.stop();
     _swiping = false;
     if (duration == Duration.zero) {
       jumpToPage(index);
@@ -148,24 +160,41 @@ class _ExpandedTabState<T> extends State<_ExpandedTab<T>>
     return (position, behavior);
   }
 
+  @override
+  ScrollHoldController? holdPage(VoidCallback onReleased) {
+    final position = dragTarget?.$1;
+    if (position == null || !_linkedPaging) return position?.hold(onReleased);
+    // A hold sends ScrollEnd even if we caught a fling exactly over a tab.
+    // Releasing it there sends no further notification.
+    _holding = true;
+    _cancelWidth = null;
+    _fling.hold();
+    return position.hold(() {
+      _holding = false;
+      onReleased();
+      scheduleMicrotask(_settle);
+    });
+  }
+
   // Flutter can deliver a pointer cancel as a drag end with a velocity.
   // Interrupt the drag before that fling, even past the halfway point.
   @override
   void cancelDrag() {
-    if (!_current || !_swiping) return;
+    if (!_current || _canSettle || (!_swiping && !_holding)) return;
     final progress = controller.pageProgress.value;
-    if (progress == null) return;
+    if (progress == null || !progress.isScrolling) return;
     if (controller.scrollTransition.duration == Duration.zero) {
       jumpToPage(progress.settledIndex, canceled: true);
       return;
     }
-    _swiping = false;
+    // Starting a return from a hold sends a fresh ScrollStart. Mark the
+    // cancellation after it, so that notification can't clear the flag.
+    _turnBack(progress.settledIndex);
     controller._reportPage(
       progress.settledIndex,
-      scrollingAt: progress.page,
+      scrollingAt: _visiblePage,
       canceled: true,
     );
-    _turnBack(progress.settledIndex);
   }
 
   void _turnBack(int index) {
@@ -175,6 +204,23 @@ class _ExpandedTabState<T> extends State<_ExpandedTab<T>>
       duration: transition.duration,
       curve: transition.curve,
     );
+    if (_linkedPaging) _cancelWidth = pageController.position.viewportDimension;
+  }
+
+  bool _resize(ScrollMetricsNotification notification) {
+    // Unlike a ballistic glide, animateToPage keeps its old pixel target
+    // across layout. Retarget just the canceled turn, before its next tick.
+    if (notification.depth == 0 &&
+        _cancelWidth != null &&
+        _linkedPaging &&
+        _current &&
+        notification.metrics.viewportDimension != _cancelWidth) {
+      final progress = controller.pageProgress.value;
+      if (progress != null && progress.isCanceled && progress.isScrolling) {
+        _turnBack(progress.settledIndex);
+      }
+    }
+    return false;
   }
 
   void _pageChanged(int index) {
@@ -183,6 +229,26 @@ class _ExpandedTabState<T> extends State<_ExpandedTab<T>>
         (_jumpingTo == null || index == _jumpingTo)) {
       controller._handleExpandedTabPageChanged(min(index, model.tabCount - 1));
     }
+  }
+
+  // PageController accounts for the leading inset of wide pages, but
+  // clamps their position. Include the visible stretch for a linked bar.
+  double? get _visiblePage {
+    final page = pageController.page;
+    final position = pageController.position;
+    if (!_linkedPaging ||
+        page == null ||
+        !position.outOfRange ||
+        position.viewportDimension == 0) {
+      return page;
+    }
+    final edge = clampDouble(
+      position.pixels,
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    final stride = position.viewportDimension * pageController.viewportFraction;
+    return page + (position.pixels - edge) / stride;
   }
 
   bool _scroll(ScrollNotification notification) {
@@ -195,11 +261,9 @@ class _ExpandedTabState<T> extends State<_ExpandedTab<T>>
         notification is ScrollUpdateNotification) {
       final starting = notification is ScrollStartNotification;
       if (starting) _swiping = notification.dragDetails != null;
-      // PageMetrics on the notification omits the leading inset of pages
-      // wider than the viewport. The controller accounts for it.
       controller._reportPage(
         progress.settledIndex,
-        scrollingAt: pageController.page,
+        scrollingAt: _visiblePage,
         canceled: !starting && progress.isCanceled,
       );
     } else if (notification is ScrollEndNotification) {
@@ -212,16 +276,19 @@ class _ExpandedTabState<T> extends State<_ExpandedTab<T>>
 
   bool get _canSettle =>
       _current &&
+      !_holding &&
       pageController.hasClients &&
       !pageController.position.isScrollingNotifier.value;
 
   void _settle() {
     if (!_canSettle) return;
+    _cancelWidth = null;
     final progress = controller.pageProgress.value;
     if (progress == null || !progress.isScrolling) return;
     final page = pageController.page!;
     // Touching a moving page holds it between tabs, not a selection.
     if (page != page.roundToDouble()) return;
+    _fling.stop();
     final swipe = _swiping;
     _swiping = false;
     if (page < model.tabCount) {
@@ -244,17 +311,25 @@ class _ExpandedTabState<T> extends State<_ExpandedTab<T>>
     final count = model.tabCount;
     return Listener(
       onPointerCancel: overview.allowPageSwipes ? (_) => cancelDrag() : null,
-      child: NotificationListener<ScrollNotification>(
-        onNotification: _scroll,
-        child: PageView.builder(
-          controller: pageController,
-          scrollBehavior: overview.scrollBehavior,
-          physics: overview.allowPageSwipes
-              ? null
-              : const NeverScrollableScrollPhysics(),
-          onPageChanged: _pageChanged,
-          itemCount: count + (_hasTrailingPage && count > 0 ? 1 : 0),
-          itemBuilder: _buildPage,
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: _resize,
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _scroll,
+          child: PageView.builder(
+            controller: pageController,
+            scrollBehavior: overview.scrollBehavior,
+            pageSnapping: !_linkedPaging,
+            physics: overview.allowPageSwipes
+                ? null
+                : NeverScrollableScrollPhysics(
+                    parent: _linkedPaging
+                        ? _LinkedPagePhysics(_fling, controller.pageProgress)
+                        : null,
+                  ),
+            onPageChanged: _pageChanged,
+            itemCount: count + (hasTrailingPage && count > 0 ? 1 : 0),
+            itemBuilder: _buildPage,
+          ),
         ),
       ),
     );

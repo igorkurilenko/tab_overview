@@ -44,6 +44,7 @@ part 'util/tab_flight.dart';
 part 'widget/_tab_heroes.dart';
 part 'widget/_tab_thumbnails_grid.dart';
 part 'widget/_expanded_tab.dart';
+part 'widget/_linked_page_physics.dart';
 part 'widget/tab_page_drag_surface.dart';
 part 'widget/_pull_to_collapse.dart';
 part 'widget/_tab_transitions.dart';
@@ -113,7 +114,8 @@ class TabOverview<T> extends StatefulWidget {
   ///
   /// Set to false to allow paging only from a [TabPageDragSurface] or the
   /// controller. The page's own controls, scroll views and [pullToCollapse]
-  /// still work.
+  /// still work. Without an [onTrailingSwipe] destination, fast or repeated
+  /// flings on the surface can then turn several pages in one motion.
   final bool allowPageSwipes;
 
   /// Allows a swipe past the last expanded tab, even with a single tab.

@@ -20,6 +20,7 @@ Widget app(
   TabOverviewController<int> controller, {
   VoidCallback? onTrailingSwipe,
   bool allowPageSwipes = true,
+  ScrollBehavior? scrollBehavior,
   TextDirection direction = TextDirection.ltr,
   bool showBar = true,
   bool showOverview = true,
@@ -35,6 +36,7 @@ Widget app(
                     controller: controller,
                     pullToCollapse: true,
                     allowPageSwipes: allowPageSwipes,
+                    scrollBehavior: scrollBehavior,
                     onTrailingSwipe: onTrailingSwipe,
                     trailingPageBuilder: (_) => const Center(child: Text('+')),
                     tabBuilder: (_, tab) => Center(child: Text('T$tab')),
@@ -71,7 +73,565 @@ Future<TestGesture> drag(WidgetTester tester, Finder from, double dx) async {
   return gesture;
 }
 
+const coastFrame = Duration(milliseconds: 16);
+
+// One sample per frame from release to the actual stop, in logical pixels.
+Future<List<double>> coast(WidgetTester tester) async {
+  final position = tester.widget<PageView>(pages).controller!.position;
+  final samples = [position.pixels];
+  await tester.pump();
+  while (position.isScrollingNotifier.value) {
+    await tester.pump(coastFrame);
+    samples.add(position.pixels);
+    expect(samples.length, lessThan(90), reason: 'The pager must come to rest');
+  }
+  return samples;
+}
+
+List<int> recordLandings(TabOverviewController<int> controller) {
+  final landings = <int>[];
+  controller.pageProgress.addListener(() {
+    final progress = controller.pageProgress.value;
+    if (progress != null && !progress.isScrolling) {
+      landings.add(progress.settledIndex);
+    }
+  });
+  return landings;
+}
+
+void expectSoftLanding(List<double> samples, double target) {
+  final direction = (target - samples.first).sign;
+  expect(samples.length, greaterThan(8));
+  var previousStep = double.infinity;
+  for (var i = 1; i < samples.length; i++) {
+    final step = (samples[i] - samples[i - 1]) * direction;
+    expect(step, greaterThanOrEqualTo(0));
+    expect((target - samples[i]) * direction, greaterThanOrEqualTo(0));
+    // After launch, even a long glide keeps slowing into the boundary.
+    if (i > 8) expect(step, lessThanOrEqualTo(previousStep + .02));
+    previousStep = step;
+  }
+  expect(samples.indexOf(target), samples.length - 1);
+  expect(samples.last, target);
+  expect(previousStep, lessThan(.1));
+}
+
 void main() {
+  for (final direction in TextDirection.values) {
+    testWidgets('two short flicks before halfway build speed in $direction', (
+      tester,
+    ) async {
+      final controller = expanded([0, 1, 2, 3, 4]);
+      await tester.pumpWidget(
+        app(controller, allowPageSwipes: false, direction: direction),
+      );
+      final progress = controller.pageProgress;
+      final landings = recordLandings(controller);
+      final flick = Offset(direction == TextDirection.ltr ? -100 : 100, 0);
+      await tester.fling(bar, flick, 1200);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      final caught = progress.value!.page;
+      expect(caught, inExclusiveRange(.1, .4));
+      await tester.fling(bar, flick, 1200);
+      final released = progress.value!.page;
+      expect(released, inExclusiveRange(caught, .5));
+      expect(progress.value!.settledTab, 0);
+      final quick = await coast(tester);
+      expect(landings, [2]);
+      expect(controller.activeTab, 2);
+
+      // Same position and final flick, but let the held momentum expire.
+      controller.activeTab = 0;
+      landings.clear();
+      await tester.fling(bar, flick, 1200);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      await tester.fling(
+        bar,
+        flick,
+        1200,
+        initialOffset: flick / 100,
+        initialOffsetDelay: const Duration(milliseconds: 500),
+      );
+      expect(progress.value!.page, closeTo(released, .005));
+      final held = await coast(tester);
+      expect(landings, [1]);
+      expect(quick[1] - quick.first, greaterThan(1.5 * (held[1] - held.first)));
+    });
+  }
+
+  testWidgets('linked fling speed selects a page and eases to its center', (
+    tester,
+  ) async {
+    final controller = expanded([0, 1, 2, 3, 4]);
+    await tester.pumpWidget(app(controller, allowPageSwipes: false));
+    final pager = tester.widget<PageView>(pages).controller!;
+    final position = pager.position;
+    final extent = position.viewportDimension * pager.viewportFraction;
+    expect(pager.viewportFraction, greaterThan(1));
+    await tester.fling(bar, const Offset(-170, 0), 1200);
+    final gentle = await coast(tester);
+    expectSoftLanding(gentle, position.minScrollExtent + extent);
+    expect(controller.pageProgress.value!.page, 1);
+    controller.activeTab = 0;
+    await tester.fling(bar, const Offset(-170, 0), 7000);
+    final fast = await coast(tester);
+    final landing = controller.pageProgress.value!.page;
+    expect(landing, inExclusiveRange(1, 4));
+    expect(fast[1] - fast.first, greaterThan(gentle[1] - gentle.first));
+    expectSoftLanding(fast, position.minScrollExtent + landing * extent);
+  });
+
+  for (final (width, distance, destination) in [
+    (390.0, 100.0, 5),
+    (1180.0, 480.0, 6),
+  ]) {
+    testWidgets(
+      'single and triple flicks restore the editor promptly at $width',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 700);
+        addTearDown(tester.view.reset);
+        final controller = expanded([0, 1, 2, 3, 4, 5, 6, 7]);
+        await tester.pumpWidget(app(controller, allowPageSwipes: false));
+        final pager = tester.widget<PageView>(pages).controller!;
+        final position = pager.position;
+        final extent = position.viewportDimension * pager.viewportFraction;
+        final speed = distance * 10; // 100 ms per flick.
+        Future<void> flick() => tester.fling(bar, Offset(-distance, 0), speed);
+
+        await flick();
+        final single = await coast(tester);
+        expectSoftLanding(single, position.minScrollExtent + extent);
+        expect(
+          (coastFrame * (single.length - 1)).inMilliseconds,
+          inInclusiveRange(400, 500),
+        );
+
+        controller.activeTab = 0;
+        final landings = recordLandings(controller);
+        await flick();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 90));
+        await flick();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 88));
+        final beforeCatch = position.pixels;
+        await tester.pump(const Duration(milliseconds: 2));
+        final caughtSpeed = (position.pixels - beforeCatch) / .002;
+        await flick();
+        final triple = await coast(tester);
+        final target = position.minScrollExtent + destination * extent;
+        expect((target - triple.first) / extent, inInclusiveRange(3, 5));
+        final expectedLaunch =
+            (speed + caughtSpeed) * coastFrame.inMilliseconds / 1000;
+        expect(
+          triple[1] - triple.first,
+          closeTo(expectedLaunch, expectedLaunch * .2),
+        );
+        expectSoftLanding(triple, target);
+        expect(
+          (coastFrame * (triple.length - 1)).inMilliseconds,
+          inInclusiveRange(550, 750),
+        );
+        // The last few pixels shouldn't hold the editor for a quarter second.
+        final tailFrames = triple.where((offset) => target - offset < 3).length;
+        expect((coastFrame * tailFrames).inMilliseconds, lessThan(200));
+        expect(landings, [destination]);
+        expect(controller.pageProgress.value!.isScrolling, isFalse);
+        await tester.pump();
+        expect(find.text('Editor $destination'), findsOneWidget);
+      },
+    );
+  }
+
+  for (final forward in [true, false]) {
+    testWidgets(
+      'a fast linked swipe brakes at the ${forward ? 'last' : 'first'} '
+      'page even on bouncing platforms',
+      (tester) async {
+        final controller = expanded([0, 1, 2], active: 1);
+        await tester.pumpWidget(
+          app(
+            controller,
+            allowPageSwipes: false,
+            scrollBehavior: const MaterialScrollBehavior().copyWith(
+              physics: const BouncingScrollPhysics(),
+            ),
+          ),
+        );
+        final position = tester.widget<PageView>(pages).controller!.position;
+        final edge = forward
+            ? position.maxScrollExtent
+            : position.minScrollExtent;
+        final sign = forward ? -1.0 : 1.0;
+        await tester.fling(bar, Offset(sign * 690, 0), 7500);
+        final samples = await coast(tester);
+        expectSoftLanding(samples, edge);
+        expect(controller.pageProgress.value!.page, forward ? 2 : 0);
+        await tester.fling(bar, Offset(sign * 200, 0), 6000);
+        expect((edge - position.pixels) * sign, inExclusiveRange(0, 200));
+        expect(controller.pageProgress.value!.trailingProgress, 0);
+        expectSoftLanding(await coast(tester), edge);
+        expect(controller.pageProgress.value!.page, forward ? 2 : 0);
+      },
+    );
+  }
+
+  for (final direction in TextDirection.values) {
+    testWidgets(
+      'linked edges resist, reverse immediately and return in $direction',
+      (tester) async {
+        final controller = expanded([0, 1, 2]);
+        await tester.pumpWidget(
+          app(controller, allowPageSwipes: false, direction: direction),
+        );
+        final pager = tester.widget<PageView>(pages).controller!;
+        final position = pager.position;
+        final width = position.viewportDimension;
+        final stride = width * pager.viewportFraction;
+        for (final index in [0, 2]) {
+          controller.activeTab = index;
+          final edge = index == 0
+              ? position.minScrollExtent
+              : position.maxScrollExtent;
+          final sign = index == 0 ? -1.0 : 1.0;
+          final dx = direction == TextDirection.ltr ? -sign : sign;
+          double stretch() => (position.pixels - edge) * sign;
+          final landings = recordLandings(controller);
+          final touch = await drag(tester, bar, dx * 100);
+          final start = stretch();
+          expect(start, inExclusiveRange(0, 100));
+          await touch.moveBy(Offset(dx * 100, 0));
+          expect(stretch() - start, inExclusiveRange(0, start));
+          await touch.moveBy(Offset(dx * width * 4, 0));
+          final limit = stretch();
+          expect(limit, inInclusiveRange(width * .24, width * .25));
+          final progress = controller.pageProgress;
+          expect(
+            progress.value!.page,
+            closeTo(index + sign * limit / stride, .0001),
+          );
+          expect(
+            progress.value!.edgeDisplacement,
+            closeTo(sign * limit / width, .0001),
+          );
+          expect(progress.value!.trailingProgress, 0);
+          expect(controller.activeIndex, index);
+          await touch.moveBy(Offset(-dx * 12, 0));
+          expect(stretch(), closeTo(limit - 12, .001));
+          await touch.up();
+          expectSoftLanding(await coast(tester), edge);
+          expect(landings, [index]);
+          expect(progress.value!.page, index);
+          expect(progress.value!.edgeDisplacement, 0);
+        }
+      },
+    );
+  }
+
+  testWidgets('a single linked tab stretches either way and cancels in place', (
+    tester,
+  ) async {
+    final controller = expanded([7]);
+    await tester.pumpWidget(app(controller, allowPageSwipes: false));
+    final progress = controller.pageProgress;
+    final landings = recordLandings(controller);
+    final touch = await drag(tester, bar, 180);
+    expect(progress.value!.page, lessThan(0));
+    await touch.moveBy(const Offset(-300, 0));
+    final stretched = progress.value!.page;
+    expect(stretched, greaterThan(0));
+    expect(progress.value!.trailingProgress, 0);
+    await touch.cancel();
+    expect(progress.value!.page, stretched);
+    await tester.pumpAndSettle();
+    expect(progress.value!.page, 0);
+    expect(progress.value!.isCanceled, isTrue);
+    expect(landings, [0]);
+    expect(controller.activeTab, 7);
+  });
+
+  testWidgets('a caught edge return does not boost an inward flick', (
+    tester,
+  ) async {
+    final controller = expanded([0, 1, 2, 3]);
+    await tester.pumpWidget(app(controller, allowPageSwipes: false));
+    final landings = recordLandings(controller);
+    await tester.fling(bar, const Offset(600, 0), 6000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(controller.pageProgress.value!.page, lessThan(0));
+    await tester.fling(bar, const Offset(-210, 0), 1600);
+    expect(controller.pageProgress.value!.page, greaterThan(0));
+    final samples = await coast(tester);
+    expect(samples[1] - samples.first, lessThan(65));
+    expect(landings, [1]);
+  });
+
+  testWidgets('linked edge displacement follows the viewport across resize', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 700);
+    addTearDown(tester.view.reset);
+    final controller = expanded([0, 1]);
+    await tester.pumpWidget(app(controller, allowPageSwipes: false));
+    final progress = controller.pageProgress;
+    final position = tester.widget<PageView>(pages).controller!.position;
+    final touch = await drag(tester, bar, 120);
+    final stretch = progress.value!.edgeDisplacement;
+    expect(stretch, inExclusiveRange(-.25, 0));
+    tester.view.physicalSize = const Size(800, 700);
+    await tester.pump();
+    expect(progress.value!.edgeDisplacement, stretch);
+    expect(
+      position.pixels - position.minScrollExtent,
+      closeTo(800 * stretch, .001),
+    );
+    await touch.moveBy(const Offset(-240, 0));
+    expect(progress.value!.page, inExclusiveRange(0, 1));
+    expect(progress.value!.edgeDisplacement, 0);
+    await touch.moveBy(const Offset(-980, 0));
+    expect(progress.value!.settledIndex, 0);
+    expect(progress.value!.edgeDisplacement, greaterThan(0));
+    await touch.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(position.outOfRange, isTrue);
+    expect(
+      progress.value!.edgeDisplacement,
+      closeTo((position.pixels - position.maxScrollExtent) / 800, .0001),
+    );
+    await tester.pumpAndSettle();
+    expect(progress.value!.edgeDisplacement, 0);
+    expect(progress.value!.settledIndex, 1);
+  });
+
+  testWidgets('a reverse flick brakes a fast linked glide without a boost', (
+    tester,
+  ) async {
+    final controller = expanded([0, 1, 2, 3, 4, 5], active: 2);
+    await tester.pumpWidget(app(controller, allowPageSwipes: false));
+    await tester.fling(bar, const Offset(-160, 0), 7000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    final progress = controller.pageProgress;
+    expect(progress.value!.page, inExclusiveRange(2.4, 3));
+    await tester.fling(bar, const Offset(100, 0), 1200);
+    final samples = await coast(tester);
+    expect(samples[1], lessThan(samples.first));
+    expect(progress.value!.page, 2);
+    expect(progress.value!.isCanceled, isFalse);
+  });
+
+  testWidgets('a linked flick cannot inherit speed from a canceled return', (
+    tester,
+  ) async {
+    final controller = expanded([0, 1, 2, 3], active: 1);
+    await tester.pumpWidget(app(controller, allowPageSwipes: false));
+    final landings = recordLandings(controller);
+    final touch = await drag(tester, bar, -600);
+    await touch.cancel();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final progress = controller.pageProgress;
+    expect(progress.value!.isCanceled, isTrue);
+    expect(progress.value!.page, inExclusiveRange(1.2, 1.6));
+    await tester.fling(bar, const Offset(100, 0), 1200);
+    final samples = await coast(tester);
+    expect(samples.first - samples[1], inExclusiveRange(0, 40));
+    expect(landings, [1]);
+    expect(progress.value!.isCanceled, isFalse);
+  });
+
+  testWidgets('resizing during a linked glide keeps the intended tab', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 600);
+    addTearDown(tester.view.reset);
+    final controller = expanded([0, 1, 2, 3, 4, 5]);
+    await tester.pumpWidget(app(controller, allowPageSwipes: false));
+    final landings = recordLandings(controller);
+    await tester.fling(bar, const Offset(-160, 0), 7000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    tester.view.physicalSize = const Size(360, 600);
+    await tester.pumpAndSettle();
+    expect(landings, [2]);
+    expect(controller.pageProgress.value!.page, 2);
+  });
+
+  testWidgets('an idle linked resize never starts a scroll', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 700);
+    addTearDown(tester.view.reset);
+    final controller = expanded([0, 1, 2, 3, 4], active: 1);
+    await tester.pumpWidget(app(controller, allowPageSwipes: false));
+    final pager = tester.widget<PageView>(pages).controller!;
+    final progress = controller.pageProgress;
+    final changes = <double?>[];
+    progress.addListener(() => changes.add(progress.value?.page));
+    for (final index in [1, 0, 4, 3]) {
+      controller.activeTab = index;
+      changes.clear();
+      for (final width in [390.0, 599.0, 600.0, 1180.0]) {
+        tester.view.physicalSize = Size(width, 700);
+        await tester.pump();
+        expect(changes, isEmpty, reason: 'tab $index at $width');
+        expect(pager.position.isScrollingNotifier.value, isFalse);
+        expect(pager.page, index);
+        expect(progress.value!.settledIndex, index);
+        expect(
+          tester.getCenter(find.text('T$index')).dx,
+          closeTo(width / 2, .001),
+        );
+      }
+    }
+  });
+
+  testWidgets('a linked cancellation returns to its origin across resizes', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 700);
+    addTearDown(tester.view.reset);
+    final controller = expanded([0, 1, 2, 3, 4], active: 1);
+    await tester.pumpWidget(app(controller, allowPageSwipes: false));
+    final landings = recordLandings(controller);
+    final touch = await drag(tester, bar, -600);
+    expect(controller.activeTab, 2);
+    await touch.cancel();
+    await tester.pump();
+    for (final width in [800.0, 600.0, 400.0]) {
+      tester.view.physicalSize = Size(width, 700);
+      await tester.pump(const Duration(milliseconds: 48));
+      final progress = controller.pageProgress.value!;
+      expect(progress.isCanceled, isTrue);
+      expect(progress.settledIndex, 1);
+      expect(progress.page, inInclusiveRange(1, 1.7));
+    }
+    await tester.pumpAndSettle();
+    expect(landings, [1]);
+    expect(controller.activeTab, 1);
+    expect(controller.pageProgress.value!.isCanceled, isTrue);
+    expect(tester.widget<PageView>(pages).controller!.page, 1);
+  });
+
+  testWidgets('removing a linked bar cancels a caught fling before drag', (
+    tester,
+  ) async {
+    final controller = expanded([0, 1, 2, 3], active: 1);
+    await tester.pumpWidget(app(controller, allowPageSwipes: false));
+    final landings = recordLandings(controller);
+    await tester.fling(bar, const Offset(-160, 0), 7000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    final caught = controller.pageProgress.value!.page;
+    expect(caught, greaterThan(1.5));
+    final hold = await tester.startGesture(tester.getCenter(bar));
+    await tester.pump(const Duration(milliseconds: 48));
+    expect(controller.pageProgress.value!.page, caught);
+    await tester.pumpWidget(
+      app(controller, allowPageSwipes: false, showBar: false),
+    );
+    await hold.up();
+    await tester.pumpAndSettle();
+    expect(landings, [1]);
+    expect(controller.activeTab, 1);
+    expect(controller.pageProgress.value!.isCanceled, isTrue);
+  });
+
+  testWidgets('holding exactly over an intermediate page is not a landing', (
+    tester,
+  ) async {
+    final controller = expanded([0, 1, 2]);
+    await tester.pumpWidget(app(controller, allowPageSwipes: false));
+    controller.scrollToTab(
+      2,
+      duration: const Duration(seconds: 1),
+      curve: Curves.linear,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    final hold = await tester.startGesture(tester.getCenter(bar));
+    await tester.pump(const Duration(milliseconds: 400));
+    final progress = controller.pageProgress;
+    expect(progress.value!.page, 1);
+    expect(progress.value!.settledIndex, 0);
+    expect(progress.value!.isScrolling, isTrue);
+    await hold.up();
+    await tester.pumpAndSettle();
+    expect(progress.value!.settledIndex, 1);
+    expect(progress.value!.isScrolling, isFalse);
+  });
+
+  for (final moved in [false, true]) {
+    testWidgets('canceling a linked ${moved ? 'drag' : 'hold'} during a '
+        'fling restores only the original page', (tester) async {
+      final controller = expanded([0, 1, 2, 3, 4], active: 1);
+      await tester.pumpWidget(app(controller, allowPageSwipes: false));
+      final progress = controller.pageProgress;
+      final landings = recordLandings(controller);
+      await tester.fling(bar, const Offset(-160, 0), 7000);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(progress.value!.page, greaterThan(1.5));
+      final caught = progress.value!.page;
+      final touch = await tester.startGesture(tester.getCenter(bar));
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(progress.value!.page, caught);
+      if (moved) {
+        await touch.moveBy(const Offset(-30, 0));
+        await touch.moveBy(const Offset(-80, 0));
+        final pager = tester.widget<PageView>(pages).controller!;
+        final extent =
+            pager.position.viewportDimension * pager.viewportFraction;
+        expect(progress.value!.page, closeTo(caught + 80 / extent, .001));
+      }
+      await touch.cancel();
+      await tester.pumpAndSettle();
+      expect(landings, [1]);
+      expect(controller.activeTab, 1);
+      expect(progress.value!.isCanceled, isTrue);
+    });
+  }
+
+  testWidgets('multi-page flings respect scroll behavior and stay bar-only', (
+    tester,
+  ) async {
+    final controller = expanded([0, 1, 2, 3]);
+    await tester.pumpWidget(
+      app(
+        controller,
+        allowPageSwipes: false,
+        scrollBehavior: const MaterialScrollBehavior().copyWith(
+          physics: const NeverScrollableScrollPhysics(),
+        ),
+      ),
+    );
+    const flick = Offset(-160, 0);
+    await tester.fling(bar, flick, 7000);
+    await tester.pumpAndSettle();
+    expect(controller.activeTab, 0);
+
+    await tester.pumpWidget(app(controller));
+    await tester.fling(pages, flick, 7000);
+    await tester.pumpAndSettle();
+    expect(controller.activeTab, 1);
+
+    var commits = 0;
+    await tester.pumpWidget(
+      app(controller, allowPageSwipes: false, onTrailingSwipe: () => commits++),
+    );
+    await tester.fling(bar, flick, 7000);
+    await tester.pumpAndSettle();
+    expect(controller.activeTab, 2);
+    expect(commits, 0);
+  });
+
   testWidgets('disabled page swipes ignore touch, trackpad and wheel input', (
     tester,
   ) async {
@@ -341,6 +901,7 @@ void main() {
       for (final end in ['reverse', 'cancel', 'commit']) {
         final gesture = await drag(tester, from, -600);
         expect(progress.value!.trailingProgress, inExclusiveRange(.6, .8));
+        expect(progress.value!.edgeDisplacement, 0);
         expect(progress.value!.isCanceled, isFalse);
         expect(find.text('+'), findsOneWidget);
         expect(controller.activeTab, 5);

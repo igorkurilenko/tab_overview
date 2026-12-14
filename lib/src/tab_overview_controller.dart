@@ -218,13 +218,19 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
 
   void _reportPage(int settled, {double? scrollingAt, bool canceled = false}) {
     final page = scrollingAt ?? settled.toDouble();
+    final trailing = _pages?.hasTrailingPage == true;
+    final beyondTabs =
+        page - clampDouble(page, 0, (_model.tabCount - 1).toDouble());
     _pageProgress.value = (
       page: page,
+      edgeDisplacement: trailing
+          ? 0.0
+          : beyondTabs * _kExpandedTabPageViewportFraction,
       settledTab: _model[settled],
       settledIndex: settled,
       isScrolling: scrollingAt != null,
       isCanceled: canceled,
-      trailingProgress: clampDouble(page - (_model.tabCount - 1), 0, 1),
+      trailingProgress: trailing ? clampDouble(beyondTabs, 0, 1) : 0.0,
     );
   }
 
