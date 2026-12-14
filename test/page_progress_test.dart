@@ -492,6 +492,63 @@ void main() {
     }
   });
 
+  testWidgets('reparenting on consecutive resizes keeps the last linked tab', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1180, 780);
+    addTearDown(tester.view.reset);
+    final controller = expanded([0, 1, 2, 3, 4]);
+    final panel = Column(
+      key: GlobalKey(),
+      children: [
+        Expanded(
+          child: TabOverview<int>.builder(
+            controller: controller,
+            allowPageSwipes: false,
+            tabBuilder: (_, tab) => Center(child: Text('T$tab')),
+          ),
+        ),
+        const TextField(),
+      ],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: Builder(
+            builder: (context) => MediaQuery.sizeOf(context).width >= 900
+                ? Row(
+                    children: [
+                      const SizedBox(width: 260),
+                      Expanded(child: panel),
+                    ],
+                  )
+                : panel,
+          ),
+        ),
+      ),
+    );
+    controller.activeTab = 4;
+    await tester.enterText(find.byType(TextField), 'Draft');
+    await tester.pumpAndSettle();
+    final pager = tester.widget<PageView>(pages).controller!;
+    final progress = controller.pageProgress;
+    final changes = <double?>[];
+    progress.addListener(() => changes.add(progress.value?.page));
+    // A spring started at the narrow edge can carry enough velocity
+    // through the next resize to select the previous tab.
+    for (final width in [390.0, 1180.0]) {
+      tester.view.physicalSize = Size(width, 780);
+      await tester.pump(coastFrame);
+    }
+    await tester.pumpAndSettle();
+    expect(controller.activeTab, 4);
+    expect(progress.value!.settledIndex, 4);
+    expect(pager.page, 4);
+    expect(changes, isEmpty);
+    expect(tester.testTextInput.isVisible, isTrue);
+  });
+
   testWidgets('a linked cancellation returns to its origin across resizes', (
     tester,
   ) async {

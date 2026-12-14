@@ -14,6 +14,33 @@
 
 part of '../tab_overview.dart';
 
+class _ExpandedPageController extends PageController {
+  _ExpandedPageController({required super.initialPage, required this.idlePage})
+    : super(
+        keepPage: false,
+        viewportFraction: _kExpandedTabPageViewportFraction,
+      );
+
+  final int? Function() idlePage;
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) {
+    final index = oldPosition == null ? null : idlePage();
+    if (index == null) {
+      return super.createScrollPosition(physics, context, oldPosition);
+    }
+    // Reparenting can replace the position while the width changes. The
+    // first layout skips adjustPositionForNewDimensions, so start from
+    // the settled page instead of absorbing pixels from the old viewport.
+    return super.createScrollPosition(physics, context, null)
+      ..restoreOffset(index.toDouble(), initialRestore: true);
+  }
+}
+
 class _ExpandedTab<T> extends StatefulWidget {
   final TabOverview<T> overview;
 
@@ -39,12 +66,15 @@ class _ExpandedTabState<T> extends State<_ExpandedTab<T>>
   @override
   void initState() {
     super.initState();
-    pageController = PageController(
+    pageController = _ExpandedPageController(
       initialPage: controller.activeIndex ?? 0,
-      // The selection lives in the overview controller. Never restore a
-      // position from a previous controller, or a trailing page.
-      keepPage: false,
-      viewportFraction: _kExpandedTabPageViewportFraction,
+      idlePage: () {
+        if (!_linkedPaging || _holding || !_current) return null;
+        final progress = controller.pageProgress.value;
+        return progress == null || progress.isScrolling
+            ? null
+            : progress.settledIndex;
+      },
     );
     controller._attachPages(this);
   }
