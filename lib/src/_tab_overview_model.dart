@@ -101,6 +101,7 @@ class _TabOverviewModel<T> {
 class _TabEntry<T> extends ChangeNotifier {
   final T tab;
   final key = UniqueKey();
+  late final pageKey = GlobalObjectKey(this);
 
   TabFlight? _flight;
 

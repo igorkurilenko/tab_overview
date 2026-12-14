@@ -64,6 +64,11 @@ S? _sliverScrolledBy<S extends RenderSliver>(ScrollController controller) {
 /// What the controller asks of the overview's pages, the expanded tabs.
 /// They attach themselves to the controller while they're built.
 abstract interface class _PagesView {
+  /// The same position, physics and pointer devices as a drag on a page.
+  (ScrollPosition, ScrollBehavior)? get dragTarget;
+
+  void cancelDrag();
+
   void jumpToPage(int page);
 
   void animateToPage(

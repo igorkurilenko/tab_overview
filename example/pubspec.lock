@@ -79,10 +79,10 @@ packages:
     dependency: transitive
     description:
       name: hero_here
-      sha256: "6cc195ba0f2461c32ae9b16ad98b49114fc7a570ce163d84c965fb9c77425642"
+      sha256: "8aa92b9b634e68ac75a3e7e0fa7e4a8adbac680236da50455d48982ee7154ecb"
       url: "https://pub.dev"
     source: hosted
-    version: "2.2.0"
+    version: "2.4.0"
   leak_tracker:
     dependency: transitive
     description:

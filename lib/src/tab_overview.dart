@@ -14,6 +14,7 @@
 
 library;
 
+import 'dart:async';
 import 'dart:collection';
 import 'dart:math';
 import 'dart:ui' show lerpDouble;
@@ -24,6 +25,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart' show SchedulerPhase;
 import 'package:hero_here/hero_here.dart';
 import 'package:tab_overview/src/widget/remove_tab_button.dart';
 
@@ -37,10 +39,12 @@ part 'tab_decoration.dart';
 part 'tab_transition.dart';
 part '_tab_overview_model.dart';
 part 'tab_overview_controller.dart';
+part 'tab_page_progress.dart';
 part 'util/tab_flight.dart';
 part 'widget/_tab_heroes.dart';
 part 'widget/_tab_thumbnails_grid.dart';
 part 'widget/_expanded_tab.dart';
+part 'widget/tab_page_drag_surface.dart';
 part 'widget/_pull_to_collapse.dart';
 part 'widget/_tab_transitions.dart';
 part 'widget/_tab_zoom.dart';
@@ -90,12 +94,42 @@ class TabOverview<T> extends StatefulWidget {
   /// tab's page shows. Its methods add, remove, expand and collapse tabs.
   final TabOverviewController<T> controller;
 
+  /// Which [HeroHere] tags the overview's [HeroHereSwitcher] flies. Return
+  /// false to let an enclosing switcher fly a hero to or from a sibling.
+  ///
+  /// By default the overview flies all tags. Its own tabs, close buttons
+  /// and [TabHero]s always fly here, regardless of this predicate.
+  final bool Function(Object tag)? flies;
+
   /// Builds a tab's page, which shows full size while the tab is expanded.
   ///
   /// Unless [tabThumbnailBuilder] builds one of its own, the grid shows the
   /// page, scaled down by a [FittedTab], as the tab's thumbnail. The page is
   /// built anew as the tab zooms in or out.
   final ModelWidgetBuilder<T> tabBuilder;
+
+  /// Whether swipes and horizontal scroll events on the expanded pages
+  /// turn them. Defaults to true.
+  ///
+  /// Set to false to allow paging only from a [TabPageDragSurface] or the
+  /// controller. The page's own controls, scroll views and [pullToCollapse]
+  /// still work.
+  final bool allowPageSwipes;
+
+  /// Allows a swipe past the last expanded tab, even with a single tab.
+  ///
+  /// Called once when a swipe lands there, never for a canceled swipe. This
+  /// destination isn't a tab: it has no thumbnail and can't become active.
+  /// Add and activate a tab here, for example. If the callback leaves the
+  /// pages there, they turn back to the last tab.
+  ///
+  /// If null, the last tab is the end of the pages, as it is by default.
+  final VoidCallback? onTrailingSwipe;
+
+  /// Builds the page beyond the last tab for [onTrailingSwipe]. Blank by
+  /// default. Follow [TabOverviewController.pageProgress] for how far it
+  /// has come into view.
+  final WidgetBuilder? trailingPageBuilder;
 
   /// Builds the close button over the thumbnail of a tab that
   /// [isTabRemovable] lets the user remove.
@@ -283,6 +317,10 @@ class TabOverview<T> extends StatefulWidget {
     super.key,
     required this.controller,
     required this.tabBuilder,
+    this.flies,
+    this.allowPageSwipes = true,
+    this.onTrailingSwipe,
+    this.trailingPageBuilder,
     this.removeTabButtonBuilder,
     this.thumbnailsGridPadding,
     this.thumbnailsGridDelegate,
@@ -333,7 +371,7 @@ class TabOverview<T> extends StatefulWidget {
 
 class _TabOverviewState<T> extends State<TabOverview<T>> {
   final _thumbnailsGridKey = GlobalKey<_TabThumbnailsGridState<T>>();
-  final _expandedTabKey = GlobalKey<_ExpandedTabState<T>>();
+  var _expandedTabKey = GlobalKey<_ExpandedTabState<T>>();
 
   TabOverviewController<T> get controller => widget.controller;
 
@@ -350,6 +388,9 @@ class _TabOverviewState<T> extends State<TabOverview<T>> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != controller) {
       _detach(oldWidget.controller);
+      // Start at the new controller's page, without carrying over a drag or
+      // an animation of the old one's.
+      _expandedTabKey = GlobalKey<_ExpandedTabState<T>>();
       _attach(controller);
     }
   }
@@ -410,6 +451,7 @@ class _TabOverviewState<T> extends State<TabOverview<T>> {
 
   @override
   Widget build(BuildContext context) => HeroHereSwitcher(
+    flies: widget.flies == null ? null : _flies,
     // Only a mode change moves the heroes. Any other rebuild, such as the
     // parent's, shows the new child in place, with no snapshot. A new
     // controller in the same mode shows in place too.
@@ -437,4 +479,6 @@ class _TabOverviewState<T> extends State<TabOverview<T>> {
       ],
     ),
   );
+
+  bool _flies(Object tag) => _TabHeroes.isTabTag(tag) || widget.flies!(tag);
 }

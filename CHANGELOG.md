@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+### Added
+- `allowPageSwipes: false` on `TabOverview.builder` disables paging gestures on the expanded pages while keeping `TabPageDragSurface` and programmatic paging available. Defaults to `true`.
+- `TabPageDragSurface` lets a sibling bar drag the expanded pager. `TabOverviewController.pageProgress` reports fractional progress, the settled tab and canceled gestures without rebuilding the whole overview.
+- `onTrailingSwipe` and `trailingPageBuilder` on `TabOverview.builder` let a host show a destination past the last tab and act on a completed swipe.
+- `flies` on `TabOverview.builder` lets an enclosing `HeroHereSwitcher` fly selected `HeroHere` tags between a tab and a sibling. The overview still flies its tabs, close buttons and `TabHero` parts. Requires `hero_here` ^2.4.0.
+
 ## [0.5.0]
 ### Added
 - `dragGestureRecognizerFactory` on `TabOverview.builder` makes the recognizer of the gesture that picks a thumbnail up to move it, a long press by default. One of the app's own can pick a thumbnail up sooner, or only by a part of it, such as an avatar.

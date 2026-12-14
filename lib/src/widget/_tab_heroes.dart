@@ -41,6 +41,8 @@ mixin _TabHeroes<T> {
   // itself. So a tab's heroes pair with each other only, whatever the tab's
   // equality and hash code do, and a tab removed and added again pairs with
   // none of its old heroes. The key of each tells its side.
+  static bool isTabTag(Object tag) => tag is (_TabEntry<Object?>, Object);
+
   static Key _keyOf(Object entry, Object role, _TabSide side) =>
       ValueKey((entry, role, side));
 

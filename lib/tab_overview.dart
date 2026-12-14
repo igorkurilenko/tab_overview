@@ -65,6 +65,8 @@ export 'src/tab_overview.dart'
         TabOverviewController,
         TabHero,
         TabOverviewMode,
+        TabPageDragSurface,
+        TabPageProgress,
         TabRemovedListener,
         TabTransition,
         TabZoom,

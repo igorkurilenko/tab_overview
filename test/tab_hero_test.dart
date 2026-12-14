@@ -28,6 +28,7 @@ Widget _box(Color color, Size size) => SizedBox.fromSize(
 Future<TabOverviewController<int>> pumpOverview(
   WidgetTester tester, {
   List<int> tabs = const [0],
+  bool Function(Object tag)? flies,
 }) async {
   final controller = TabOverviewController<int>(initialTabs: tabs);
   await tester.pumpWidget(
@@ -38,6 +39,7 @@ Future<TabOverviewController<int>> pumpOverview(
         debugShowCheckedModeBanner: false,
         home: TabOverview<int>.builder(
           controller: controller,
+          flies: flies,
           tabThumbnailBuilder: (context, tab) => Align(
             alignment: Alignment.topLeft,
             child: Padding(
@@ -120,6 +122,20 @@ Future<void> expectTitleFlies(
 }
 
 void main() {
+  testWidgets('delegating all app heroes still flies the tab and its parts', (
+    tester,
+  ) async {
+    final controller = await pumpOverview(tester, flies: (_) => false);
+    controller.expand(0);
+    await expectTitleFlies(
+      tester,
+      controller,
+      from: _thumbnailTitleRect,
+      to: _pageTitleRect,
+    );
+    expect(controller.isTransitioning, isFalse);
+  });
+
   testWidgets('a tab hero flies on its own from its thumbnail to its page, '
       'and lands there', (tester) async {
     final controller = await pumpOverview(tester);

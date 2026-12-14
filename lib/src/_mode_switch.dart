@@ -145,7 +145,11 @@ class _ModeSwitch<T> {
       return;
     }
 
-    final tab = _controller.activeTab as T;
+    final tab = _controller.activeTab;
+    if (tab == null) {
+      _switchTo(const _Overview());
+      return;
+    }
     final entry = _model.entryOf(tab);
     // An active tab removed while expanded collapses on its own.
     if (entry == null) return;
@@ -214,6 +218,7 @@ class _ModeSwitch<T> {
   // Switches the overview to the grid or to the pages, and tells of it.
   void _switchTo(_Phase<T> phase) {
     _phase = phase;
+    _controller._resetPageProgress();
     _controller._notifyModeChanged(mode);
   }
 
@@ -264,7 +269,13 @@ class _ModeSwitch<T> {
   }
 
   void _collapseWith(_TabEntry<T> entry, TabFlight flight) {
-    _controller._flights.ask(entry, flight);
+    // The trailing destination can have scrolled the last real page out
+    // of the tree. There's no hero to start a new flight from then.
+    if (entry.flight == null && entry.pageKey.currentContext == null) {
+      _model.removeStandIn(entry);
+    } else {
+      _controller._flights.ask(entry, flight);
+    }
 
     _switchTo(const _Overview());
   }

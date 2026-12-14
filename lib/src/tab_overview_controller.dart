@@ -45,6 +45,17 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
   // attach themselves, and a newer overview's take over from an older one's.
   _ThumbnailsView<T>? _thumbnails;
   _PagesView? _pages;
+  final _pageProgress = _PageProgressNotifier<T>();
+
+  /// Follows the expanded pages, including a swipe from a
+  /// [TabPageDragSurface] and a call to [scrollToTab]. Null on the grid,
+  /// without a selection or while the pages aren't attached.
+  ///
+  /// Listen here to paint along with the scroll. Notifications during
+  /// build, layout or paint are combined and delivered after the frame.
+  /// The controller itself doesn't notify on each frame. It owns and
+  /// disposes this listenable.
+  ValueListenable<TabPageProgress<T>?> get pageProgress => _pageProgress;
 
   // The tabs' flights between their thumbnails and their pages.
   late final _flights = _TabFlights<T>(this);
@@ -145,7 +156,9 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
   void _setActiveTab(T? value) {
     if (_activeTab == value) return;
 
+    final hadSelection = _activeTab != null;
     _activeTab = value;
+    if (!hadSelection || value == null) _resetPageProgress();
     // Each thumbnail listens, and rebuilds if its tab expanded or stopped
     // being expanded.
     _notifyActiveTabChanged();
@@ -184,11 +197,35 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
     _model._thumbnails = null;
   }
 
-  void _attachPages(_PagesView pages) => _pages = pages;
+  void _attachPages(_PagesView? pages) {
+    _pages = pages;
+    _resetPageProgress();
+  }
 
   // Unless a newer overview's pages have taken over.
   void _detachPages(_PagesView pages) {
-    if (identical(_pages, pages)) _pages = null;
+    if (identical(_pages, pages)) _attachPages(null);
+  }
+
+  void _resetPageProgress() {
+    final index = expanded && _pages != null ? activeIndex : null;
+    if (index == null || index < 0) {
+      _pageProgress.value = null;
+    } else {
+      _reportPage(index);
+    }
+  }
+
+  void _reportPage(int settled, {double? scrollingAt, bool canceled = false}) {
+    final page = scrollingAt ?? settled.toDouble();
+    _pageProgress.value = (
+      page: page,
+      settledTab: _model[settled],
+      settledIndex: settled,
+      isScrolling: scrollingAt != null,
+      isCanceled: canceled,
+      trailingProgress: clampDouble(page - (_model.tabCount - 1), 0, 1),
+    );
   }
 
   /// Adds [newTab] after the others, its thumbnail scaling and fading in,
@@ -236,8 +273,11 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
 
   // The pages, if built, for the tabs as they are now, at the active tab's.
   void _showPagesAtActiveTab() {
-    _pages?.jumpToPage(activeIndex!);
-    _pages?.stateChanged();
+    final pages = _pages;
+    if (!expanded || pages == null) return;
+    final index = activeIndex;
+    if (index != null && index >= 0) pages.jumpToPage(index);
+    pages.stateChanged();
   }
 
   /// Removes [tab], as [removeAt] does, and returns `true`, or returns
@@ -399,6 +439,8 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
   /// which the controller can't be used.
   @override
   void dispose() {
+    _pages = null;
+    _pageProgress.dispose();
     _activeTab = null;
     _modeSwitch.dispose();
 
@@ -410,6 +452,7 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
 
   void _reorderTabs(ItemMoves moves) {
     _model.reorderTabs(moves);
+    _showPagesAtActiveTab();
     _notifyTabsReordered();
   }
 

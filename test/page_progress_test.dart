@@ -1,0 +1,719 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tab_overview/tab_overview.dart';
+
+final pages = find.byType(PageView);
+final bar = find.byKey(const Key('bar'));
+
+TabOverviewController<int> expanded(List<int> tabs, {int? active}) =>
+    TabOverviewController<int>(
+      initialTabs: tabs,
+      activeTab: active,
+      initialMode: TabOverviewMode.expanded,
+    );
+
+Widget app(
+  TabOverviewController<int> controller, {
+  VoidCallback? onTrailingSwipe,
+  bool allowPageSwipes = true,
+  TextDirection direction = TextDirection.ltr,
+  bool showBar = true,
+  bool showOverview = true,
+}) => MaterialApp(
+  home: Material(
+    child: Column(
+      children: [
+        Expanded(
+          child: Directionality(
+            textDirection: direction,
+            child: showOverview
+                ? TabOverview<int>.builder(
+                    controller: controller,
+                    pullToCollapse: true,
+                    allowPageSwipes: allowPageSwipes,
+                    onTrailingSwipe: onTrailingSwipe,
+                    trailingPageBuilder: (_) => const Center(child: Text('+')),
+                    tabBuilder: (_, tab) => Center(child: Text('T$tab')),
+                  )
+                : const SizedBox(),
+          ),
+        ),
+        if (showBar)
+          TabPageDragSurface<int>(
+            key: const Key('bar'),
+            controller: controller,
+            child: SizedBox(
+              height: 60,
+              width: double.infinity,
+              child: ValueListenableBuilder<TabPageProgress<int>?>(
+                valueListenable: controller.pageProgress,
+                builder: (_, progress, _) =>
+                    Text('Editor ${progress?.settledTab}'),
+              ),
+            ),
+          ),
+      ],
+    ),
+  ),
+);
+
+// Pick up, move horizontally, and hold. No fling on release.
+Future<TestGesture> drag(WidgetTester tester, Finder from, double dx) async {
+  final gesture = await tester.startGesture(tester.getCenter(from));
+  await gesture.moveBy(Offset(30 * dx.sign, 0));
+  await tester.pump();
+  await gesture.moveBy(Offset(dx, 0));
+  await tester.pump();
+  return gesture;
+}
+
+void main() {
+  testWidgets('disabled page swipes ignore touch, trackpad and wheel input', (
+    tester,
+  ) async {
+    final controller = expanded([1, 2]);
+    await tester.pumpWidget(app(controller, allowPageSwipes: false));
+    await tester.pumpAndSettle();
+    var changes = 0;
+    controller.pageProgress.addListener(() => changes++);
+    await tester.fling(pages, const Offset(-600, 0), 1500);
+    final center = tester.getCenter(pages);
+    final pad = await tester.startGesture(
+      center,
+      kind: PointerDeviceKind.trackpad,
+    );
+    await pad.panZoomUpdate(center, pan: const Offset(-40, 0));
+    await pad.panZoomUpdate(center, pan: const Offset(-660, 0));
+    await pad.panZoomEnd();
+    await tester.sendEventToBinding(
+      PointerScrollEvent(position: center, scrollDelta: const Offset(650, 0)),
+    );
+    await tester.pumpAndSettle();
+    expect(changes, 0);
+    expect(controller.activeTab, 1);
+
+    controller.activeTab = 2;
+    await tester.pumpAndSettle();
+    expect(find.text('T2').hitTestable(), findsOneWidget);
+    controller.scrollToTab(1);
+    await tester.pumpAndSettle();
+    expect(controller.pageProgress.value!.settledTab, 1);
+
+    await tester.pumpWidget(app(controller));
+    await tester.fling(pages, const Offset(-600, 0), 1500);
+    await tester.pumpAndSettle();
+    expect(controller.activeTab, 2);
+  });
+
+  for (final direction in TextDirection.values) {
+    testWidgets('only the bar turns pages and commits in $direction', (
+      tester,
+    ) async {
+      final controller = expanded([1, 2]);
+      var commits = 0;
+      await tester.pumpWidget(
+        app(
+          controller,
+          allowPageSwipes: false,
+          direction: direction,
+          onTrailingSwipe: () => commits++,
+        ),
+      );
+      final sign = direction == TextDirection.ltr ? -1.0 : 1.0;
+      await tester.fling(bar, Offset(sign * 180, 0), 1200);
+      await tester.pumpAndSettle();
+      expect(controller.pageProgress.value!.settledTab, 2);
+
+      final direct = await drag(tester, pages, sign * 600);
+      expect(controller.pageProgress.value!.trailingProgress, 0);
+      await direct.up();
+      await tester.pumpAndSettle();
+      final linked = await drag(tester, bar, sign * 600);
+      expect(controller.pageProgress.value!.trailingProgress, greaterThan(.5));
+      await linked.cancel();
+      await tester.pumpAndSettle();
+      expect(commits, 0);
+      expect(controller.pageProgress.value!.isCanceled, isTrue);
+      await tester.fling(bar, Offset(sign * 180, 0), 1200);
+      await tester.pumpAndSettle();
+      expect(commits, 1);
+      expect(controller.pageProgress.value!.settledTab, 2);
+    });
+  }
+
+  testWidgets('disabled page swipes leave controls, lists and pulls alone', (
+    tester,
+  ) async {
+    final controller = expanded([1, 2]);
+    var taps = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: TabOverview<int>.builder(
+            controller: controller,
+            allowPageSwipes: false,
+            pullToCollapse: true,
+            tabThumbnailBuilder: (_, tab) => Text('T$tab'),
+            tabBuilder: (_, _) => Column(
+              children: [
+                TextButton(onPressed: () => taps++, child: const Text('Title')),
+                Expanded(
+                  child: ListView.builder(
+                    itemExtent: 80,
+                    itemBuilder: (_, i) => Text('Row $i'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Title'));
+    expect(taps, 1);
+    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(find.text('Row 0').hitTestable(), findsNothing);
+    expect(controller.expanded, isTrue);
+    await tester.drag(find.text('Title'), const Offset(0, 150));
+    await tester.pumpAndSettle();
+    expect(controller.overview, isTrue);
+  });
+
+  testWidgets('a focused sibling can follow the pager through a resize', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1100, 700);
+    addTearDown(tester.view.reset);
+    final controller = expanded([1, 2]);
+    final progress = controller.pageProgress;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              Expanded(
+                child: TabOverview<int>.builder(
+                  controller: controller,
+                  tabBuilder: (_, tab) => Center(child: Text('T$tab')),
+                ),
+              ),
+              ValueListenableBuilder<TabPageProgress<int>?>(
+                valueListenable: progress,
+                builder: (_, page, _) => TextField(
+                  decoration: InputDecoration(
+                    labelText: 'Editor ${page?.settledTab}',
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'draft');
+    await tester.pumpAndSettle();
+    final phases = <SchedulerPhase>[];
+    progress.addListener(() => phases.add(tester.binding.schedulerPhase));
+    tester.view.physicalSize = const Size(320, 700);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(phases, isNotEmpty);
+    expect(phases, isNot(contains(SchedulerPhase.persistentCallbacks)));
+    expect(progress.value!.isScrolling, isFalse);
+    expect(progress.value!.settledTab, 1);
+    expect(find.text('draft'), findsOneWidget);
+  });
+
+  for (final remove in [false, true]) {
+    testWidgets('a resize cannot replay progress after a '
+        '${remove ? 'removal' : 'jump'}', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1100, 700);
+      addTearDown(tester.view.reset);
+      final controller = expanded([1, 2, 3], active: 2);
+      await tester.pumpWidget(app(controller));
+      await tester.pumpAndSettle();
+      final progress = controller.pageProgress;
+      final changes = <TabPageProgress<int>?>[];
+      progress.addListener(() => changes.add(progress.value));
+
+      // Run ahead of the notification queued by the pager's layout.
+      tester.binding.addPostFrameCallback((_) {
+        expect(progress.value!.isScrolling, isTrue);
+        expect(changes, isEmpty);
+        if (remove) {
+          controller.remove(1);
+        } else {
+          controller.activeTab = 3;
+        }
+        expect(changes, hasLength(1));
+      });
+      tester.view.physicalSize = const Size(320, 700);
+      await tester.pumpAndSettle();
+      expect(changes, [progress.value]);
+      expect(progress.value!.settledTab, remove ? 2 : 3);
+      expect(progress.value!.page, remove ? 0 : 2);
+      expect(progress.value!.isScrolling, isFalse);
+    });
+  }
+
+  testWidgets('disposal drops a pending detach notification', (tester) async {
+    final controller = expanded([1]);
+    await tester.pumpWidget(app(controller));
+    await tester.pumpAndSettle();
+    var notifications = 0;
+    controller.pageProgress.addListener(() => notifications++);
+    tester.binding.addPostFrameCallback((_) => controller.dispose());
+    await tester.pumpWidget(const SizedBox());
+    expect(notifications, 0);
+  });
+
+  for (final (name, from) in [('page', pages), ('bar', bar)]) {
+    testWidgets('the $name drags the pager and settles the editor only once', (
+      tester,
+    ) async {
+      final controller = expanded([10, 20, 30]);
+      final progress = controller.pageProgress;
+      final changes = <int?>[];
+      controller.addListener(() => changes.add(controller.activeTab));
+      expect(progress.value, isNull);
+      await tester.pumpWidget(app(controller));
+      await tester.pumpAndSettle();
+      expect(progress.value!.page, 0);
+      final gesture = await drag(tester, from, -180);
+      expect(progress.value!.isScrolling, isTrue);
+      final first = progress.value!.page;
+      expect(first, inExclusiveRange(.1, .3));
+      expect(changes, isEmpty);
+
+      await gesture.moveBy(const Offset(-400, 0));
+      expect(progress.value!.page, greaterThan(first));
+      await tester.pump();
+      expect(progress.value!.settledIndex, 0);
+      expect(find.text('Editor 10'), findsOneWidget);
+      expect(changes, [20]);
+      expect(pages, findsOneWidget);
+      expect(
+        tester.widget<PageView>(pages).controller!.page,
+        progress.value!.page,
+      );
+      await gesture.up();
+      await tester.pump();
+      expect(progress.value!.isScrolling, isTrue);
+      await tester.pumpAndSettle();
+      expect(progress.value!.isScrolling, isFalse);
+      expect(progress.value!.settledIndex, 1);
+      expect(progress.value!.page, 1);
+      expect(find.text('Editor 20'), findsOneWidget);
+      expect(changes, [20]);
+    });
+
+    testWidgets('$name pointer cancellation returns past the midpoint', (
+      tester,
+    ) async {
+      final controller = expanded([1, 2]);
+      await tester.pumpWidget(app(controller));
+      final gesture = await drag(tester, from, -600);
+      expect(controller.activeTab, 2);
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      expect(controller.activeTab, 1);
+      expect(controller.pageProgress.value!.page, 0);
+      expect(controller.pageProgress.value!.isCanceled, isTrue);
+      expect(controller.pageProgress.value!.isScrolling, isFalse);
+    });
+
+    testWidgets('the $name can reverse, cancel or commit a trailing swipe', (
+      tester,
+    ) async {
+      final controller = expanded([5]);
+      final progress = controller.pageProgress;
+      var commits = 0;
+      await tester.pumpWidget(
+        app(controller, onTrailingSwipe: () => commits++),
+      );
+      for (final end in ['reverse', 'cancel', 'commit']) {
+        final gesture = await drag(tester, from, -600);
+        expect(progress.value!.trailingProgress, inExclusiveRange(.6, .8));
+        expect(progress.value!.isCanceled, isFalse);
+        expect(find.text('+'), findsOneWidget);
+        expect(controller.activeTab, 5);
+        expect(controller.tabs, [5]);
+        expect(commits, 0);
+        if (end == 'reverse') {
+          await gesture.moveBy(const Offset(480, 0));
+          await tester.pump();
+          expect(progress.value!.trailingProgress, lessThan(.3));
+        }
+        if (end == 'cancel') {
+          await gesture.cancel();
+        } else {
+          await gesture.up();
+        }
+        await tester.pumpAndSettle();
+        expect(commits, end == 'commit' ? 1 : 0);
+        expect(controller.tabs, [5]);
+        expect(progress.value!.isScrolling, isFalse);
+        expect(progress.value!.trailingProgress, 0);
+        expect(progress.value!.settledTab, 5);
+      }
+      controller.collapse();
+      await tester.pumpAndSettle();
+      expect(controller.isTransitioning, isFalse);
+      expect(progress.value, isNull);
+      expect(find.text('T5'), findsOneWidget);
+      expect(find.text('+'), findsNothing);
+    });
+  }
+
+  testWidgets('a short fling uses pager physics, also in RTL', (tester) async {
+    final controller = expanded([1, 2]);
+    await tester.pumpWidget(app(controller, direction: TextDirection.rtl));
+    await tester.fling(bar, const Offset(180, 0), 1200);
+    await tester.pumpAndSettle();
+    expect(controller.activeTab, 2);
+    expect(controller.pageProgress.value!.page, 1);
+    await tester.fling(pages, const Offset(-180, 0), 1200);
+    await tester.pumpAndSettle();
+    expect(controller.activeTab, 1);
+  });
+
+  testWidgets('instant scrolling settles a cancellation and a selection', (
+    tester,
+  ) async {
+    final controller = TabOverviewController<int>(
+      initialTabs: [1, 2],
+      initialMode: TabOverviewMode.expanded,
+      scrollTransition: const TabTransition(duration: Duration.zero),
+    );
+    await tester.pumpWidget(app(controller));
+    final gesture = await drag(tester, bar, -600);
+    await gesture.cancel();
+    expect(controller.activeTab, 1);
+    expect(controller.pageProgress.value!.isCanceled, isTrue);
+    controller.scrollToTab(2);
+    await tester.pumpAndSettle();
+    expect(controller.activeTab, 2);
+    expect(controller.pageProgress.value!.settledTab, 2);
+    expect(controller.pageProgress.value!.isCanceled, isFalse);
+  });
+
+  testWidgets('programmatic paging keeps its origin across intermediate tabs', (
+    tester,
+  ) async {
+    final controller = expanded([0, 1, 2]);
+    final progress = controller.pageProgress;
+    await tester.pumpWidget(app(controller));
+    controller.scrollToTab(
+      2,
+      duration: const Duration(seconds: 1),
+      curve: Curves.linear,
+    );
+    expect(progress.value!.isScrolling, isTrue);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(controller.activeTab, 1);
+    expect(progress.value!.page, closeTo(1, .01));
+    expect(progress.value!.settledTab, 0);
+    await tester.pumpAndSettle();
+    expect(progress.value!.isScrolling, isFalse);
+    expect(progress.value!.settledTab, 2);
+    controller.expand(0);
+    expect(progress.value!.isScrolling, isTrue);
+    await tester.pumpAndSettle();
+    expect(progress.value!.settledIndex, 0);
+    controller.activeTab = 1;
+    expect(progress.value!.page, 1);
+    expect(progress.value!.isScrolling, isFalse);
+  });
+
+  testWidgets('the trailing swipe can add a real tab and rearm', (
+    tester,
+  ) async {
+    final controller = expanded([1]);
+    await tester.pumpWidget(
+      app(
+        controller,
+        onTrailingSwipe: () {
+          final tab = controller.tabs.length + 1;
+          controller.add(tab);
+          controller.activeTab = tab;
+        },
+      ),
+    );
+    for (final tab in [2, 3]) {
+      await tester.fling(bar, const Offset(-220, 0), 1400);
+      await tester.pumpAndSettle();
+      expect(controller.tabs.length, tab);
+      expect(controller.activeTab, tab);
+      expect(controller.pageProgress.value!.settledTab, tab);
+      expect(find.text('T$tab').hitTestable(), findsOneWidget);
+    }
+  });
+
+  for (final action in ['no change', 'select', 'animate', 'dispose']) {
+    testWidgets('recovering from a trailing callback error: $action', (
+      tester,
+    ) async {
+      final controller = expanded([1, 2], active: 2);
+      final failure = StateError('Could not open a tab');
+      final errors = <Object>[];
+      await tester.pumpWidget(
+        app(
+          controller,
+          onTrailingSwipe: () {
+            if (action == 'select') controller.activeTab = 1;
+            if (action == 'animate') controller.scrollToTab(1);
+            if (action == 'dispose') controller.dispose();
+            throw failure;
+          },
+        ),
+      );
+      // Release at the end so the settle microtask runs in this error zone.
+      final gesture = await drag(tester, bar, -950);
+      await runZonedGuarded(gesture.up, (error, _) => errors.add(error));
+      if (action == 'dispose') await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      expect(errors, [same(failure)]);
+      if (action == 'dispose') return;
+      final tab = action == 'no change' ? 2 : 1;
+      expect(controller.pageProgress.value!.isScrolling, isFalse);
+      expect(controller.pageProgress.value!.trailingProgress, 0);
+      expect(controller.pageProgress.value!.settledTab, tab);
+      expect(find.text('T$tab').hitTestable(), findsOneWidget);
+    });
+  }
+
+  testWidgets('holding and releasing the return does not commit again', (
+    tester,
+  ) async {
+    final controller = expanded([1]);
+    var commits = 0;
+    await tester.pumpWidget(app(controller, onTrailingSwipe: () => commits++));
+    final gesture = await drag(tester, pages, -950);
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(commits, 1);
+    final hold = await tester.startGesture(tester.getCenter(bar));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      controller.pageProgress.value!.trailingProgress,
+      inExclusiveRange(.5, 1),
+    );
+    await hold.up();
+    await tester.pumpAndSettle();
+    expect(commits, 1);
+    expect(controller.pageProgress.value!.isScrolling, isFalse);
+    expect(controller.pageProgress.value!.page, 0);
+  });
+
+  testWidgets('a jump to a newly added page and a swipe back agree', (
+    tester,
+  ) async {
+    final controller = expanded([1]);
+    await tester.pumpWidget(app(controller));
+    controller.add(2);
+    controller.activeTab = 2;
+    await tester.pumpAndSettle();
+    expect(controller.pageProgress.value!.page, 1);
+    expect(find.text('T2').hitTestable(), findsOneWidget);
+    await tester.fling(bar, const Offset(300, 0), 1400);
+    await tester.pumpAndSettle();
+    expect(controller.activeTab, 1);
+    expect(controller.pageProgress.value!.settledTab, 1);
+  });
+
+  testWidgets('a programmatic scroll interrupts the trailing swipe', (
+    tester,
+  ) async {
+    final controller = expanded([1, 2], active: 2);
+    var commits = 0;
+    await tester.pumpWidget(app(controller, onTrailingSwipe: () => commits++));
+    final gesture = await drag(tester, bar, -680);
+    controller.scrollToTab(1);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(commits, 0);
+    expect(controller.pageProgress.value!.isScrolling, isFalse);
+    expect(controller.pageProgress.value!.settledTab, 1);
+  });
+
+  testWidgets('no trailing page by default, even with a builder', (
+    tester,
+  ) async {
+    final controller = expanded([]);
+    await tester.pumpWidget(app(controller));
+    await tester.drag(bar, const Offset(-700, 0));
+    expect(controller.pageProgress.value, isNull);
+    controller.add(1);
+    await tester.pumpAndSettle();
+    for (final from in [bar, pages]) {
+      final gesture = await drag(tester, from, -650);
+      expect(controller.pageProgress.value!.page, 0);
+      expect(find.text('+'), findsNothing);
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+    controller.remove(1);
+    await tester.pumpAndSettle();
+    expect(controller.pageProgress.value, isNull);
+  });
+
+  testWidgets(
+    'changes to the tabs interrupt a drag and follow the active tab',
+    (tester) async {
+      final controller = expanded([1, 2], active: 2);
+      var commits = 0;
+      await tester.pumpWidget(
+        app(controller, onTrailingSwipe: () => commits++),
+      );
+      final gesture = await drag(tester, bar, -600);
+      controller.insert(0, 0);
+      await tester.pumpAndSettle();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(commits, 0);
+      expect(controller.pageProgress.value!.settledIndex, 2);
+      expect(controller.pageProgress.value!.page, 2);
+      expect(controller.pageProgress.value!.isScrolling, isFalse);
+
+      final back = await drag(tester, pages, 550);
+      expect(controller.activeTab, 1);
+      controller.remove(2);
+      await back.up();
+      await tester.pumpAndSettle();
+      expect(controller.pageProgress.value!.settledTab, 1);
+      expect(controller.pageProgress.value!.page, 1);
+      expect(find.text('T1').hitTestable(), findsOneWidget);
+    },
+  );
+
+  testWidgets('a grid reorder is reflected when the pages attach again', (
+    tester,
+  ) async {
+    final controller = expanded([1, 2], active: 2);
+    await tester.pumpWidget(app(controller));
+    controller.collapse();
+    await tester.pumpAndSettle();
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('T2')),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await gesture.moveTo(tester.getCenter(find.text('T1')));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(controller.tabs, [2, 1]);
+    expect(controller.pageProgress.value, isNull);
+    controller.expand(2);
+    await tester.pumpAndSettle();
+    expect(controller.pageProgress.value!.settledIndex, 0);
+    expect(controller.pageProgress.value!.settledTab, 2);
+  });
+
+  testWidgets('swap, detach and reattach during a linked drag', (tester) async {
+    final first = expanded([1, 2], active: 2);
+    final second = expanded([7, 8, 9], active: 9);
+    var commits = 0;
+    await tester.pumpWidget(app(first, onTrailingSwipe: () => commits++));
+    final gesture = await drag(tester, bar, -620);
+    await tester.pumpWidget(app(second));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(first.pageProgress.value, isNull);
+    expect(commits, 0);
+    expect(second.pageProgress.value!.settledTab, 9);
+    expect(find.text('T9').hitTestable(), findsOneWidget);
+
+    final back = await drag(tester, bar, 230);
+    await tester.pumpWidget(app(second, showOverview: false));
+    await back.up();
+    await tester.pumpAndSettle();
+    expect(second.pageProgress.value, isNull);
+    await tester.pumpWidget(app(second));
+    await tester.pumpAndSettle();
+    expect(second.pageProgress.value!.page, 2);
+    expect(second.pageProgress.value!.isScrolling, isFalse);
+  });
+
+  testWidgets('removing only the drag surface cancels its drag', (
+    tester,
+  ) async {
+    final controller = expanded([1]);
+    var commits = 0;
+    void commit() => commits++;
+    await tester.pumpWidget(app(controller, onTrailingSwipe: commit));
+    final gesture = await drag(tester, bar, -610);
+    await tester.pumpWidget(
+      app(controller, onTrailingSwipe: commit, showBar: false),
+    );
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(commits, 0);
+    expect(controller.pageProgress.value!.page, 0);
+    expect(controller.pageProgress.value!.isScrolling, isFalse);
+  });
+
+  testWidgets('turning off the destination backs out a drag', (tester) async {
+    final controller = expanded([1]);
+    var commits = 0;
+    await tester.pumpWidget(app(controller));
+    await tester.pumpWidget(app(controller, onTrailingSwipe: () => commits++));
+    final gesture = await drag(tester, pages, -610);
+    expect(controller.pageProgress.value!.trailingProgress, greaterThan(.5));
+    await tester.pumpWidget(app(controller));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(commits, 0);
+    expect(controller.pageProgress.value!.page, 0);
+    expect(controller.pageProgress.value!.isScrolling, isFalse);
+    expect(find.text('T1').hitTestable(), findsOneWidget);
+  });
+
+  for (final remove in [true, false]) {
+    testWidgets('${remove ? 'removal' : 'collapse'} with only the '
+        'trailing page on screen leaves no flight waiting', (tester) async {
+      final controller = expanded([1, 2], active: 2);
+      var commits = 0;
+      await tester.pumpWidget(
+        app(controller, onTrailingSwipe: () => commits++),
+      );
+      final gesture = await drag(tester, pages, -950);
+      expect(controller.pageProgress.value!.trailingProgress, 1);
+      if (remove) {
+        controller.remove(2);
+      } else {
+        controller.collapse();
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(commits, 0);
+      expect(controller.pageProgress.value, isNull);
+      expect(controller.isTransitioning, isFalse);
+      expect(find.text('T1').hitTestable(), findsOneWidget);
+    });
+  }
+
+  testWidgets('disposing during a swipe prevents late callbacks', (
+    tester,
+  ) async {
+    final controller = expanded([1]);
+    var commits = 0;
+    await tester.pumpWidget(app(controller, onTrailingSwipe: () => commits++));
+    final progress = controller.pageProgress;
+    final gesture = await drag(tester, bar, -650);
+    await gesture.up();
+    controller.dispose();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    expect(commits, 0);
+    expect(() => progress.addListener(() {}), throwsFlutterError);
+  });
+}
