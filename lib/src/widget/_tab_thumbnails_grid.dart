@@ -34,7 +34,7 @@ class _TabThumbnailsGrid<T> extends StatefulWidget {
 class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
     with _TabHeroes<T>
     implements _ThumbnailsView<T> {
-  final thumbsGridKey = GlobalKey<AnimatedReorderableState>();
+  var thumbsGridKey = GlobalKey<AnimatedReorderableState>();
   final scrollController = ScrollController();
 
   _TabOverviewModel<T> get model => controller._model;
@@ -137,15 +137,41 @@ class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
   void didUpdateWidget(_TabThumbnailsGrid<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
     final oldController = oldWidget.overview.controller;
+    final oldTrailingCount = oldWidget.overview.trailingThumbnailCount;
     if (controller != oldController) {
       oldController._detachThumbnails(this);
       controller._attachThumbnails(this);
+      if (oldTrailingCount != 0 || overview.trailingThumbnailCount != 0) {
+        // A new controller can put the boundary between tabs and extra
+        // cells anywhere. Build its own registry of item keys.
+        thumbsGridKey = GlobalKey<AnimatedReorderableState>();
+      }
+    } else if (oldTrailingCount != overview.trailingThumbnailCount) {
+      _resizeTrailingCells(oldTrailingCount);
     }
     if (widget.overview != oldWidget.overview) _cells = Expando();
     if (widget.overview != oldWidget.overview ||
         widget.gridDelegate != oldWidget.gridDelegate) {
       _items = null;
     }
+  }
+
+  // AnimatedReorderable reads the grid's item count only on first build.
+  // Tab changes already shift the extra cells; only grow or trim the tail.
+  void _resizeTrailingCells(int oldCount) {
+    final grid = thumbsGridState!;
+    final newCount = overview.trailingThumbnailCount;
+    for (var index = oldCount; index < newCount; index++) {
+      grid.insertItem(model.tabCount + index, duration: Duration.zero);
+    }
+    for (var index = oldCount - 1; index >= newCount; index--) {
+      grid.removeItem(
+        model.tabCount + index,
+        (_, _) => const SizedBox.shrink(),
+        duration: Duration.zero,
+      );
+    }
+    _relayoutGrid();
   }
 
   // A hot reload may change what a cell builds, with the same overview.
@@ -296,21 +322,27 @@ class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
     );
   }
 
+  bool _canRemove(int index) =>
+      index < model.tabCount && overview._isRemovable(model[index]);
+
+  bool _canReorder(int index) =>
+      index < model.tabCount && overview._isReorderable(model[index]);
+
   Widget _buildItems() => NotificationListener<ScrollMetricsNotification>(
     onNotification: _handleScrollMetricsChanged,
     child: AnimatedReorderable.grid(
       key: thumbsGridKey,
-      keyGetter: model.keyAt,
+      keyGetter: (index) => index < model.tabCount
+          ? model.keyAt(index)
+          : ValueKey(index - model.tabCount),
       motion: MotionOptions(
         duration: overview.thumbnailsMotion.duration,
         curve: overview.thumbnailsMotion.curve,
       ),
       reorder: ReorderOptions(
         onReorder: controller._reorderTabs,
-        draggableGetter: (index) =>
-            overview._isRemovable(model[index]) ||
-            overview._isReorderable(model[index]),
-        reorderableGetter: (index) => overview._isReorderable(model[index]),
+        draggableGetter: (index) => _canRemove(index) || _canReorder(index),
+        reorderableGetter: _canReorder,
         gestureRecognizerFactory: overview.dragGestureRecognizerFactory,
         decoration: overview.heldThumbnailBuilder == null
             ? const ItemDecoration()
@@ -319,7 +351,7 @@ class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
       swipeToRemove: SwipeToRemoveOptions(
         onSwipeToRemove: controller.removeAt,
         directionGetter: (index) =>
-            overview._isRemovable(model[index]) ? AxisDirection.left : null,
+            _canRemove(index) ? AxisDirection.left : null,
       ),
       insertTransition: _buildItemPresence,
       gridView: GridView.builder(
@@ -327,8 +359,13 @@ class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
         controller: scrollController,
         padding: overview.thumbnailsGridPadding,
         gridDelegate: widget.gridDelegate,
-        itemCount: model.tabCount,
-        itemBuilder: (context, index) => _cellOf(model.entryAt(index)),
+        itemCount: model.tabCount + overview.trailingThumbnailCount,
+        itemBuilder: (context, index) => index < model.tabCount
+            ? _cellOf(model.entryAt(index))
+            : overview.trailingThumbnailBuilder!(
+                context,
+                index - model.tabCount,
+              ),
       ),
     ),
   );
