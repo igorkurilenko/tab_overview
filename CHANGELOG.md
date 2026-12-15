@@ -1,11 +1,16 @@
 # Changelog
 
-## [Unreleased]
+## [0.6.0]
 ### Added
 - `allowPageSwipes: false` on `TabOverview.builder` disables paging gestures on the expanded pages while keeping `TabPageDragSurface` and programmatic paging available. Defaults to `true`.
 - `TabPageDragSurface` lets a sibling bar drag the expanded pager. `TabOverviewController.pageProgress` reports fractional progress, the settled tab and canceled gestures without rebuilding the whole overview.
 - `onTrailingSwipe` and `trailingPageBuilder` on `TabOverview.builder` let a host show a destination past the last tab and act on a completed swipe.
+- `trailingThumbnailCount` and `trailingThumbnailBuilder` add cells after the last tab in the grid. These cells have no page and don't take part in reordering.
 - `flies` on `TabOverview.builder` lets an enclosing `HeroHereSwitcher` fly selected `HeroHere` tags between a tab and a sibling. The overview still flies its tabs, close buttons and `TabHero` parts. Requires `hero_here` ^2.4.0.
+
+### Fixed
+- When a tab changes direction mid-flight, its `TabHero` parts turn from their current positions at the speed they had. A title keeps its size, line breaks and opacity through the turn, even after a resize.
+- Removing the overview while an off-screen tab expands no longer leaves `TabOverviewController.isTransitioning` stuck at `true`. If the tab is still waiting for its thumbnail, the switch is canceled. If the mode has already changed, mounting the overview again shows the selected page at rest.
 
 ## [0.5.0]
 ### Added
