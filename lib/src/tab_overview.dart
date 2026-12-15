@@ -169,6 +169,17 @@ class TabOverview<T> extends StatefulWidget {
   /// the thumbnail, such as its title, to their places on the page.
   final ModelWidgetBuilder<T>? tabThumbnailBuilder;
 
+  /// How many extra cells follow the tabs in the same grid, even when
+  /// there are no tabs. Defaults to zero.
+  final int trailingThumbnailCount;
+
+  /// Builds an extra cell by its zero-based index among the extra cells.
+  /// Required when [trailingThumbnailCount] is positive.
+  ///
+  /// These cells aren't tabs. They have no page, zoom, close button or
+  /// reorder gesture. The widget returned here handles its own taps.
+  final IndexedWidgetBuilder? trailingThumbnailBuilder;
+
   /// How thumbnails move to new places in the grid, as when tabs are added,
   /// removed or reordered: 350 ms along [Curves.easeInOut] by default.
   final TabTransition thumbnailsMotion;
@@ -327,6 +338,8 @@ class TabOverview<T> extends StatefulWidget {
     this.thumbnailsGridPadding,
     this.thumbnailsGridDelegate,
     this.tabThumbnailBuilder,
+    this.trailingThumbnailCount = 0,
+    this.trailingThumbnailBuilder,
     this.thumbnailsMotion = const TabTransition(
       duration: Duration(milliseconds: 350),
     ),
@@ -339,7 +352,9 @@ class TabOverview<T> extends StatefulWidget {
     this.isTabReorderable,
     this.dragGestureRecognizerFactory,
     this.heldThumbnailBuilder,
-  }) : thumbnailDecoration = thumbnailDecoration ?? const BoxDecoration(),
+  }) : assert(trailingThumbnailCount >= 0),
+       assert(trailingThumbnailCount == 0 || trailingThumbnailBuilder != null),
+       thumbnailDecoration = thumbnailDecoration ?? const BoxDecoration(),
        expandedTabDecoration = expandedTabDecoration ?? const BoxDecoration();
 
   // What removeTabButtonBuilder builds, or the default button.
