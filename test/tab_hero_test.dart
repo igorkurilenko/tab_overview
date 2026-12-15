@@ -29,6 +29,7 @@ Future<TabOverviewController<int>> pumpOverview(
   WidgetTester tester, {
   List<int> tabs = const [0],
   bool Function(Object tag)? flies,
+  Color pageTitle = _pageTitle,
 }) async {
   final controller = TabOverviewController<int>(initialTabs: tabs);
   await tester.pumpWidget(
@@ -57,7 +58,7 @@ Future<TabOverviewController<int>> pumpOverview(
                 bottom: 40,
                 child: TabHero(
                   tag: 'title',
-                  child: _box(_pageTitle, _pageTitleRect.size),
+                  child: _box(pageTitle, _pageTitleRect.size),
                 ),
               ),
               Positioned(
@@ -173,6 +174,58 @@ void main() {
     expect(title.bounds, _thumbnailTitleRect);
   });
 
+  testWidgets('a title turns back from where it was as its tab expanded', (
+    tester,
+  ) async {
+    // Translucent like the edge of a glyph: another copy under it would show.
+    final controller = await pumpOverview(
+      tester,
+      pageTitle: const Color(0xCC0000FF),
+    );
+
+    Future<({Rect bounds, (int, int, int) color})> title() async {
+      final pixels = await ScreenPixels.capture(tester, _screen);
+      final painted = pixels.where(_isTitle);
+      final bounds = painted.bounds!;
+      expect(painted.count, greaterThan(bounds.width * bounds.height * .9));
+      final center = bounds.center;
+      return (
+        bounds: bounds,
+        color: pixels.at(center.dx.toInt(), center.dy.toInt()),
+      );
+    }
+
+    controller.expand(0);
+    await pumpFrames(tester, 10);
+    final before = await title();
+    final (along, _) = _alongTheWay(
+      before.bounds,
+      _thumbnailTitleRect,
+      _pageTitleRect,
+    );
+    expect(along, inExclusiveRange(.2, .8));
+
+    // Switch, then paint the diverted flight without advancing the clock.
+    // The title keeps both its own bounds and the blend it showed there.
+    controller.collapse();
+    await tester.pump();
+    expect(await title(), before);
+    await tester.pump();
+    expect(await title(), before);
+
+    // The title carries on at its old speed before turning back.
+    await tester.pump(oneFrame);
+    expect((await title()).bounds.left, greaterThan(before.bounds.left));
+    await pumpFrames(tester, 12);
+    expect(
+      (await title()).bounds.left,
+      inExclusiveRange(_thumbnailTitleRect.left, before.bounds.left),
+    );
+    await tester.pumpAndSettle();
+    expect((await title()).bounds, _thumbnailTitleRect);
+    expect(controller.isTransitioning, isFalse);
+  });
+
   testWidgets('a part only the page has zooms and fades in with the page, '
       'rather than flying', (tester) async {
     final controller = await pumpOverview(tester);
@@ -285,6 +338,65 @@ void main() {
       for (var word = 0; word < count; word++) _box(color, const Size(40, 10)),
     ],
   );
+
+  testWidgets('a translucent title keeps its lines and blend on each turn '
+      'as the window changes width', (tester) async {
+    final controller = TabOverviewController<int>(initialTabs: [0]);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 600);
+    addTearDown(tester.view.reset);
+
+    // When the window narrows, the title wraps on its thumbnail first,
+    // then on its page. Neither can change the copy already in flight.
+    Widget title(BuildContext context, double breakpoint, Color color) =>
+        SizedBox(
+          width: MediaQuery.sizeOf(context).width < breakpoint ? 80 : 160,
+          child: TabHero(tag: 'title', child: words(color)),
+        );
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: _screen,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          home: TabOverview<int>.builder(
+            controller: controller,
+            tabThumbnailBuilder: (context, _) => Align(
+              alignment: Alignment.topLeft,
+              child: title(context, 750, const Color(0xCCFF0000)),
+            ),
+            tabBuilder: (context, _) =>
+                Center(child: title(context, 650, const Color(0xCC0000FF))),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Future<({Rect bounds, (int, int, int) color})> painted() async {
+      final pixels = await ScreenPixels.capture(tester, _screen);
+      final bounds = pixels.where((r, g, b) => g < 20 && r + b > 40).bounds!;
+      return (
+        bounds: bounds,
+        color: pixels.at(bounds.left.toInt() + 5, bounds.top.toInt() + 3),
+      );
+    }
+
+    controller.expand(0);
+    for (final width in [700.0, 600.0, 800.0]) {
+      await pumpFrames(tester, 8);
+      tester.view.physicalSize = Size(width, 600);
+      await tester.pump();
+      final before = await painted();
+      controller.toggleMode();
+      await tester.pump();
+      expect(await painted(), before, reason: 'switch at $width');
+      await tester.pump();
+      expect(await painted(), before, reason: 'diversion at $width');
+    }
+    await tester.pumpAndSettle();
+    expect((await painted()).bounds, const Rect.fromLTWH(0, 0, 160, 10));
+    expect(controller.isTransitioning, isFalse);
+  });
 
   testWidgets('a part of another shape flies in the lines it lands with', (
     tester,

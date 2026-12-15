@@ -227,7 +227,7 @@ const _kPartArrives = Interval(.1, .4);
 
 /// A part's widget [from] the hero a flight leaves and [to] the one it flies
 /// to, as [animation] runs between them, each with the size it was last laid
-/// out at there, which [sizes] gives, from and to, as the flight lays itself
+/// out at there, which [destination] keeps, as the flight lays itself
 /// out on each frame. So a part whose widget changes as it flies, such as a
 /// message that comes in as its tab collapses, flies at its size now.
 ///
@@ -242,57 +242,49 @@ const _kPartArrives = Interval(.1, .4);
 /// around it.
 Widget _buildPartShuttle({
   required Animation<double> animation,
+  required Object tag,
+  required _TabVisit destination,
   required Widget from,
-  required Widget to,
-  required (Size?, Size?) Function() sizes,
+  required _LaidOutSize to,
 }) => LayoutBuilder(
   builder: (context, constraints) {
-    final (fromSize, toSize) = sizes();
-    return _partShuttleOfSizes(
-      animation: animation,
-      width: constraints.maxWidth,
-      from: from,
-      fromSize: fromSize,
-      to: to,
-      toSize: toSize,
+    final fromSize = destination.sourceSizes?[tag];
+    final toSize = destination.partSizes[tag];
+    final copy = _ofAShape(fromSize, toSize);
+    Widget fit(_LaidOutSize part, Size? size) => _laidOutAt(
+      size,
+      part.child!,
+      copy ? BoxFit.fill : _fitIn(constraints.maxWidth, size),
     );
-  },
-);
-
-Widget _partShuttleOfSizes({
-  required Animation<double> animation,
-  required double width,
-  required Widget from,
-  required Size? fromSize,
-  required Widget to,
-  required Size? toSize,
-}) {
-  if (_ofAShape(fromSize, toSize)) {
+    // On diversion hero_here gives us the previous shuttle instead of a
+    // measured endpoint. Its blend fills the flight's current tight rect.
+    final live = from is _LaidOutSize;
+    final arriving = fit(to, toSize);
+    final leaving = live ? fit(from, fromSize) : from;
     return Stack(
       fit: StackFit.expand,
       children: [
-        _laidOutAt(toSize, to, BoxFit.fill),
+        // A diverted flight already shows the previous blend. Even a copy
+        // would show through its translucent edges if painted under it at once.
+        if (copy && live)
+          arriving
+        else
+          FadeTransition(
+            opacity: _Eased(animation, _kPartArrives),
+            child: arriving,
+          ),
         FadeTransition(
-          opacity: _Eased(animation, _kCopyLeaves, fadesOut: true),
-          child: _laidOutAt(fromSize, from, BoxFit.fill),
+          opacity: _Eased(
+            animation,
+            copy ? _kCopyLeaves : _kPartLeaves,
+            fadesOut: true,
+          ),
+          child: leaving,
         ),
       ],
     );
-  }
-  return Stack(
-    fit: StackFit.expand,
-    children: [
-      FadeTransition(
-        opacity: _Eased(animation, _kPartArrives),
-        child: _laidOutAt(toSize, to, _fitIn(width, toSize)),
-      ),
-      FadeTransition(
-        opacity: _Eased(animation, _kPartLeaves, fadesOut: true),
-        child: _laidOutAt(fromSize, from, _fitIn(width, fromSize)),
-      ),
-    ],
-  );
-}
+  },
+);
 
 // How a part's widget laid out at [size] fits the part, [width] wide: as it
 // is, or, where it's wider than the part, scaled down to the part's width.
@@ -306,15 +298,16 @@ bool _ofAShape(Size? a, Size? b) {
   return (a.aspectRatio / b.aspectRatio - 1).abs() < .1;
 }
 
-// [child] laid out at [size]'s width, as tall as it is at that width, and
+// A part laid out at [size]'s width, as tall as it is at that width, and
 // fitted to the part by [fit]. Not at [size]'s height, which may be a frame
 // behind: as a part's widget changes mid-flight, such as to a message of two
 // lines, its hero lays out anew after its flight may have on that frame.
-Widget _laidOutAt(Size? size, Widget child, BoxFit fit) => size == null
-    ? child
-    : FittedBox(
-        fit: fit,
-        alignment: AlignmentDirectional.topStart,
-        clipBehavior: Clip.none,
-        child: SizedBox(width: size.width, child: child),
-      );
+Widget _laidOutAt(Size? size, Widget child, BoxFit fit) {
+  if (size == null) return child;
+  return FittedBox(
+    fit: fit,
+    alignment: AlignmentDirectional.topStart,
+    clipBehavior: Clip.none,
+    child: SizedBox(width: size.width, child: child),
+  );
+}

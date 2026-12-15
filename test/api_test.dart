@@ -242,7 +242,7 @@ void main() {
 
   // An app may call the controller from its own initState, before the
   // overview is first built. These threw on a null check.
-  group('before the overview is built', () {
+  group('mounting the overview', () {
     Future<void> pumpLater(
       WidgetTester tester,
       TabOverviewController<int> controller,
@@ -264,6 +264,58 @@ void main() {
     Finder page(int tab) => find
         .descendant(of: find.byType(PageView), matching: find.text('T$tab'))
         .hitTestable();
+
+    testWidgets('detaching while an expand waits for its off-screen '
+        'thumbnail cancels the switch', (tester) async {
+      final controller = await pumpOverview(tester, tabCount: 40);
+      final modes = <TabOverviewMode>[];
+      controller.addModeChangedListener(modes.add);
+      controller.expand(38);
+      await tester.pumpWidget(const SizedBox());
+      await pumpLater(tester, controller);
+
+      expect(controller.isTransitioning, isFalse);
+      expect(modes, isEmpty);
+      expect(controller.overview, isTrue);
+      expect(controller.activeTab, 38);
+      // No stand-in left hiding this thumbnail.
+      controller.scrollToTab(38);
+      await tester.pumpAndSettle();
+      expect(find.text('T38').hitTestable(), findsOneWidget);
+      controller.expand(38);
+      await tester.pumpAndSettle();
+      expect(page(38), findsOneWidget);
+      expect(controller.isTransitioning, isFalse);
+    });
+
+    for (final (timing, elapsed) in [
+      ('before takeoff', Duration.zero),
+      ('in flight', const Duration(milliseconds: 60)),
+      ('after landing', const Duration(seconds: 1)),
+    ]) {
+      testWidgets('remounting an expanded tab detached $timing shows its '
+          'page at rest', (tester) async {
+        final controller = await pumpOverview(tester, tabCount: 40);
+        controller.expand(38);
+        await tester.pump(); // The stand-in is built and the mode has changed.
+        expect(controller.isTabExpanded(38), isTrue);
+        if (elapsed != Duration.zero) {
+          await tester.pump();
+          await tester.pump();
+          await tester.pump(elapsed);
+        }
+        await tester.pumpWidget(const SizedBox());
+        await pumpLater(tester, controller);
+
+        expect(page(38), findsOneWidget);
+        expect(controller.isTransitioning, isFalse);
+        expect(controller.pageProgress.value?.settledTab, 38);
+        controller.collapse();
+        await tester.pumpAndSettle();
+        expect(controller.overview, isTrue);
+        expect(controller.isTransitioning, isFalse);
+      });
+    }
 
     testWidgets('expand shows the tab\'s page once it is', (tester) async {
       final controller = TabOverviewController<int>(initialTabs: [0, 1, 2]);

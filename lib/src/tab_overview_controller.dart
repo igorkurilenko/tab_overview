@@ -195,6 +195,10 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
     if (!identical(_thumbnails, grid)) return;
     _thumbnails = null;
     _model._thumbnails = null;
+    // A switch still waiting for this grid never runs. A mode already
+    // selected survives, but no flight can take off from the old grid.
+    _modeSwitch._takeBackWaitingExpand();
+    _flights.clear();
   }
 
   void _attachPages(_PagesView? pages) {
