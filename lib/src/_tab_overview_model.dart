@@ -145,9 +145,17 @@ class _TabEntry<T> extends ChangeNotifier {
   /// flight grows or shrinks it.
   Size? thumbnailSize;
 
-  /// The size each of the tab's [TabHero]s was last laid out at, by its tag
-  /// and the side of the tab it's on, which its flight lays it out at.
-  final partSizes = <(Object, _TabSide), Size>{};
+  // When a side comes back mid-flight, its heroes are new destinations.
+  // Reusing their old keys would move the flight's source to where they
+  // are now (for instance on the grid as it scales) before it can divert.
+  final _heroVisits = <_TabSide, _TabVisit>{};
+
+  _TabVisit visit(_TabSide side) => _heroVisits[side] ??= _TabVisit(side);
+
+  void leaveSide(_TabSide side) {
+    final source = _heroVisits.remove(side);
+    visit(side.other).sourceSizes = source?.partSizes;
+  }
 
   // How many flights each of the tab's parts is in, by its tag.
   final _partFlights = <Object, int>{};

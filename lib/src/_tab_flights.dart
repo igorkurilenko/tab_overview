@@ -57,12 +57,12 @@ class _TabFlights<T> {
   TabFlight? of(T? tab) =>
       _flying.where((entry) => entry.tab == tab).firstOrNull?.flight;
 
-  // As the controller goes away.
+  // The overview or its controller went away, possibly before hero_here
+  // even started the flights whose stand-ins the grid built.
   void clear() {
-    for (final entry in _flying) {
-      entry.flight = null;
+    for (final entry in _flying.toList()) {
+      settle(entry);
     }
-    _flying.clear();
   }
 
   // Asks for the tab to fly where [asked] goes, to its page or its
@@ -97,6 +97,11 @@ class _TabFlights<T> {
     forward: (controller, {from}) {
       final flight = entry.flight;
       final velocity = flight?.setOff();
+      if (flight != null) {
+        entry.leaveSide(
+          flight.headsToPage ? _TabSide.thumbnail : _TabSide.page,
+        );
+      }
       return _runForward(controller, flight, velocity: velocity, from: from);
     },
   );
@@ -196,6 +201,7 @@ class _TabFlights<T> {
   // However the flight ended: landed, or stopped by a switch that left no
   // hero for it, or by the overview going away.
   void _ended(_TabEntry<T> entry, TabFlight flight) {
+    if (entry.flight != flight) return; // Already cleared on detach.
     final tab = entry.tab;
     final landedOnPage = flight.headsToPage;
     if (flight.toPage == landedOnPage) {

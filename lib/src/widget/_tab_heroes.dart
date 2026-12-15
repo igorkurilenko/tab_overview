@@ -23,6 +23,17 @@ enum _TabSide {
   _TabSide get other => this == thumbnail ? page : thumbnail;
 }
 
+/// The heroes on one visit to a thumbnail or page. Keep the measurements
+/// of the side we came from, not the whole visit: a diverted shuttle may
+/// still show those parts after the same side lays them out differently.
+class _TabVisit {
+  _TabVisit(this.side);
+
+  final _TabSide side;
+  Map<Object, Size>? sourceSizes;
+  final partSizes = <Object, Size>{};
+}
+
 /// Builds the heroes of a tab, on its thumbnail and on its page: the tab's
 /// own, its remove button's, and those of its parts, its [TabHero]s. All of
 /// them fly between the thumbnail and the page on the tab's flight.
@@ -40,17 +51,8 @@ mixin _TabHeroes<T> {
   // A hero's tag and keys hold the tab's entry, which is equal only to
   // itself. So a tab's heroes pair with each other only, whatever the tab's
   // equality and hash code do, and a tab removed and added again pairs with
-  // none of its old heroes. The key of each tells its side.
+  // none of its old heroes. Each key lasts for one visit to its side.
   static bool isTabTag(Object tag) => tag is (_TabEntry<Object?>, Object);
-
-  static Key _keyOf(Object entry, Object role, _TabSide side) =>
-      ValueKey((entry, role, side));
-
-  // The side of [entry]'s tab that [hero], of [role], is on.
-  static _TabSide _sideOf(HeroHere hero, Object entry, Object role) =>
-      hero.key == _keyOf(entry, role, _TabSide.page)
-      ? _TabSide.page
-      : _TabSide.thumbnail;
 
   // The hero that's [role] on [side] of [entry]'s tab, whose flight runs as
   // [flight] says and turns wherever the tab is asked to go next.
@@ -61,16 +63,20 @@ mixin _TabHeroes<T> {
     _FlightWiring flight, {
     HeroHereFlightShuttleBuilder? shuttle,
     required Widget child,
-  }) => HeroHere(
-    tag: (entry, role),
-    key: _keyOf(entry, role, side),
-    flightRedirect: HeroHereFlightRedirect.divert,
-    flightAnimationControllerFactory: flight.controller,
-    flightAnimationFactory: flight.animation,
-    forwardFlightAnimation: flight.forward,
-    flightShuttleBuilder: shuttle,
-    child: child,
-  );
+  }) {
+    final visit = entry.visit(side);
+    return HeroHere(
+      tag: (entry, role),
+      key: ValueKey((entry, role, visit)),
+      payload: visit,
+      flightRedirect: HeroHereFlightRedirect.divert,
+      flightAnimationControllerFactory: flight.controller,
+      flightAnimationFactory: flight.animation,
+      forwardFlightAnimation: flight.forward,
+      flightShuttleBuilder: shuttle,
+      child: child,
+    );
+  }
 
   HeroHere tabHero(
     _TabEntry<T> entry, {
@@ -93,7 +99,7 @@ mixin _TabHeroes<T> {
             pageShown: _PageShown(
               animation,
               entry,
-              toPage: _sideOf(toHero, entry, _tabRole) == _TabSide.page,
+              toPage: (toHero.payload as _TabVisit).side == _TabSide.page,
             ),
           ),
     child: child,
@@ -136,25 +142,21 @@ mixin _TabHeroes<T> {
     Widget child,
   ) {
     final role = _partRole(tag);
-    return _LaidOutSize(
-      onLayout: (size) => entry.partSizes[(tag, side)] = size,
-      child: _hero(
-        entry,
-        role,
-        side,
-        controller._flights.followerOf(entry, part: tag),
-        shuttle: (context, animation, fromHero, toHero) {
-          final toSide = _sideOf(toHero, entry, role);
-          return _buildPartShuttle(
-            animation: animation,
-            from: fromHero.child,
-            to: toHero.child,
-            sizes: () => (
-              entry.partSizes[(tag, toSide.other)],
-              entry.partSizes[(tag, toSide)],
-            ),
-          );
-        },
+    final visit = entry.visit(side);
+    return _hero(
+      entry,
+      role,
+      side,
+      controller._flights.followerOf(entry, part: tag),
+      shuttle: (context, animation, fromHero, toHero) => _buildPartShuttle(
+        animation: animation,
+        tag: tag,
+        destination: toHero.payload as _TabVisit,
+        from: fromHero.child,
+        to: toHero.child as _LaidOutSize,
+      ),
+      child: _LaidOutSize(
+        onLayout: (size) => visit.partSizes[tag] = size,
         child: child,
       ),
     );

@@ -53,6 +53,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a chat can turn twice while its name and message fly', (
+    tester,
+  ) async {
+    final controller = (await pumpChats(tester)).controller;
+    final chat = controller.tabs.first;
+    controller.expand(chat);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 64));
+    controller.collapse();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 48));
+    controller.expand(chat);
+    await pumpFrames(tester);
+
+    expect(controller.isTransitioning, isFalse);
+    expect(controller.isTabExpanded(chat), isTrue);
+    final title = find.descendant(
+      of: find.byType(EdgeScrim),
+      matching: find.text(chat.name),
+    );
+    expect(title.hitTestable(), findsOneWidget);
+  });
+
   const watch = Size(205, 251);
   double top(WidgetTester tester, String name) =>
       tester.getTopLeft(find.text(name)).dy;
