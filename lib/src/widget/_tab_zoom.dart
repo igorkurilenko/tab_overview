@@ -45,7 +45,7 @@ class _ZoomingTab<T> extends StatelessWidget {
     entry: entry,
     child: _TabPresence(
       animation: entry.presence ?? kAlwaysCompleteAnimation,
-      curve: entry.presenceCurve,
+      entry: entry,
       child: _TabDecoration<T>(
         overview: overview,
         entry: entry,

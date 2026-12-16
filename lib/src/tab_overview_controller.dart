@@ -317,14 +317,7 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
       duration: duration,
       curve: curve,
     );
-    // Its add animation, if any, is over, and may never end if its item
-    // goes first.
-    _model.entryAt(index).presence = null;
-    final removed = _model.removeAt(
-      index,
-      duration: asked.duration,
-      curve: asked.curve,
-    );
+    final removed = _model.removeAt(index, asked);
     final removedTab = removed.tab;
     _notifyTabRemoved(removedTab);
 

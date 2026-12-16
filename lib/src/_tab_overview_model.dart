@@ -57,19 +57,16 @@ class _TabOverviewModel<T> {
     required Duration duration,
     required Curve curve,
   }) {
-    final entry = _TabEntry(tab)..presenceCurve = curve;
+    final entry = _TabEntry(tab, curve: curve);
     _entries.insert(index, entry);
     _thumbnails?.addTab(entry, duration: duration);
   }
 
-  _TabEntry<T> removeAt(
-    int index, {
-    required Duration duration,
-    required Curve curve,
-  }) {
-    final removed = _entries.removeAt(index)..presenceCurve = curve;
-    _thumbnails?.removeTab(index, removed, duration: duration);
-
+  _TabEntry<T> removeAt(int index, TabTransition transition) {
+    final removed = _entries.removeAt(index);
+    _thumbnails?.removeTab(index, removed, transition);
+    // Its add animation may never end if its item goes first.
+    removed.presence = null;
     return removed;
   }
 
@@ -111,9 +108,32 @@ class _TabEntry<T> extends ChangeNotifier {
   /// and stand-in scale and fade with. Grid items get their own.
   Animation<double>? presence;
 
-  /// The curve the tab's last add or remove animation scales and fades it
-  /// along.
-  Curve presenceCurve = Curves.linear;
+  /// The curve to apply to the add or remove animation, if not linear.
+  Animatable<double>? presenceCurve;
+
+  static CurveTween? _curveTween(Curve curve) =>
+      curve == Curves.linear ? null : CurveTween(curve: curve);
+
+  /// Projections of the same curved animation for all parts of a tab.
+  /// Normally the animation itself gives both scale and opacity.
+  ({Animatable<double> scale, Animatable<double>? opacity})? removal;
+
+  void beginRemoval(Curve curve, double remaining) {
+    if (remaining != 0) {
+      // The grid reverses an unfinished add from its current progress.
+      // Start at the size already reached, even with a new curve.
+      final progress = presence?.value ?? 1;
+      final start = presenceCurve?.transform(progress) ?? progress;
+      removal = (
+        scale: Tween(begin: start * remaining, end: start),
+        opacity: start == 1 ? null : Tween(begin: 0.0, end: start),
+      );
+      if (progress > 0 && progress < 1) {
+        curve = Interval(0, progress, curve: curve);
+      }
+    }
+    presenceCurve = _curveTween(curve);
+  }
 
   /// Keeps [animation] as [presence] until it ends, at [endsAt]. The grid
   /// builds an item on every rebuild while it animates, so it may ask for
@@ -182,7 +202,8 @@ class _TabEntry<T> extends ChangeNotifier {
     partFlightsChanged.notify();
   }
 
-  _TabEntry(this.tab);
+  _TabEntry(this.tab, {Curve curve = Curves.linear})
+    : presenceCurve = _curveTween(curve);
 
   /// The tab's flight between its thumbnail and its page, from when it's
   /// asked for until the tab lands.

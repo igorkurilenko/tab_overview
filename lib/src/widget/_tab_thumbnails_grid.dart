@@ -242,15 +242,12 @@ class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
   // A tab swiped away skips the builder: animated_reorderable flies its
   // thumb off as it is.
   @override
-  void removeTab(
-    int index,
-    _TabEntry<T> removed, {
-    required Duration duration,
-  }) {
+  void removeTab(int index, _TabEntry<T> removed, TabTransition transition) {
+    removed.beginRemoval(transition.curve, overview.removalScale);
     thumbsGridState!.removeItem(
       index,
       (context, animation) => _buildThumb(removed, removal: animation),
-      duration: duration,
+      duration: transition.duration,
     );
     _relayoutGrid();
   }
@@ -431,7 +428,7 @@ class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
     final thumb = _buildThumbnail(context, entry, presence);
     final removeButton = _TabPresence(
       animation: presence,
-      curve: entry.presenceCurve,
+      entry: entry,
       child: overview._buildRemoveTabButton(context, tab),
     );
 
@@ -519,7 +516,7 @@ class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
     Animation<double> presence,
   ) => _TabPresence(
     animation: presence,
-    curve: entry.presenceCurve,
+    entry: entry,
     child: _TabDecoration<T>(
       overview: overview,
       entry: entry,

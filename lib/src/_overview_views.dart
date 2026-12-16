@@ -19,7 +19,7 @@ part of 'tab_overview.dart';
 abstract interface class _ThumbnailsView<T> {
   void addTab(_TabEntry<T> entry, {required Duration duration});
 
-  void removeTab(int index, _TabEntry<T> removed, {required Duration duration});
+  void removeTab(int index, _TabEntry<T> removed, TabTransition transition);
 
   /// Whether the tab's thumb is built, so has a hero for a flight to fly to
   /// or from.

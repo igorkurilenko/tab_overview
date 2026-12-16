@@ -184,6 +184,12 @@ class TabOverview<T> extends StatefulWidget {
   /// removed or reordered: 350 ms along [Curves.easeInOut] by default.
   final TabTransition thumbnailsMotion;
 
+  /// The fraction of a tab's size left as it fades out on removal. By
+  /// default it shrinks to nothing. At 1 it fades without shrinking.
+  ///
+  /// This doesn't change how a tab grows in or how a swipe throws it away.
+  final double removalScale;
+
   /// How the grid of thumbnails and the pages scroll: which pointers drag
   /// them, and their physics and scrollbars. A pull with [pullToCollapse]
   /// takes the same pointers.
@@ -343,6 +349,7 @@ class TabOverview<T> extends StatefulWidget {
     this.thumbnailsMotion = const TabTransition(
       duration: Duration(milliseconds: 350),
     ),
+    this.removalScale = 0,
     this.scrollBehavior,
     Decoration? thumbnailDecoration,
     Decoration? expandedTabDecoration,
@@ -352,7 +359,8 @@ class TabOverview<T> extends StatefulWidget {
     this.isTabReorderable,
     this.dragGestureRecognizerFactory,
     this.heldThumbnailBuilder,
-  }) : assert(trailingThumbnailCount >= 0),
+  }) : assert(removalScale >= 0 && removalScale <= 1),
+       assert(trailingThumbnailCount >= 0),
        assert(trailingThumbnailCount == 0 || trailingThumbnailBuilder != null),
        thumbnailDecoration = thumbnailDecoration ?? const BoxDecoration(),
        expandedTabDecoration = expandedTabDecoration ?? const BoxDecoration();
