@@ -6,7 +6,10 @@ import 'support.dart';
 
 late StateSetter rebuildParent;
 
-Future<TabOverviewController<int>> pumpOverview(WidgetTester tester) async {
+Future<TabOverviewController<int>> pumpOverview(
+  WidgetTester tester, {
+  double removalScale = 0,
+}) async {
   final controller = TabOverviewController<int>(initialTabs: [0, 1, 2, 3]);
   await tester.pumpWidget(
     MaterialApp(
@@ -15,6 +18,7 @@ Future<TabOverviewController<int>> pumpOverview(WidgetTester tester) async {
           rebuildParent = setState;
           return TabOverview<int>.builder(
             controller: controller,
+            removalScale: removalScale,
             tabBuilder: (context, tab) => Center(child: Text('T$tab')),
           );
         },
@@ -38,6 +42,88 @@ double scaleOf(WidgetTester tester, int tab) => tester
     .value;
 
 void main() {
+  testWidgets('the thumbnail and its button shrink less but fade all the way', (
+    tester,
+  ) async {
+    final controller = TabOverviewController<int>(initialTabs: [0]);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TabOverview<int>.builder(
+          controller: controller,
+          removalScale: .8,
+          tabThumbnailBuilder: (_, tab) => Text('Thumb $tab'),
+          tabBuilder: (_, tab) => Text('Page $tab'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final thumb = find.text('Thumb 0');
+    final button = find.byType(RemoveTabButton);
+    final original = tester.element(thumb);
+    final bounds = tester.getRect(thumb);
+
+    controller.remove(0, curve: Curves.easeIn);
+    await tester.pump();
+    for (var step = 1; step <= 4; step++) {
+      await tester.pump(const Duration(milliseconds: 70));
+      expect(tester.element(thumb), same(original));
+      final opacity = Curves.easeIn.transform(1 - step / 5);
+      for (final child in [thumb, button]) {
+        final fade = find.ancestor(
+          of: child,
+          matching: find.byType(FadeTransition),
+        );
+        final scale = find.ancestor(
+          of: child,
+          matching: find.byType(ScaleTransition),
+        );
+        expect(
+          tester.widget<FadeTransition>(fade.first).opacity.value,
+          closeTo(opacity, .001),
+        );
+        expect(
+          tester.widget<ScaleTransition>(scale.first).scale.value,
+          closeTo(.8 + .2 * opacity, .001),
+        );
+      }
+      expect((tester.getCenter(thumb) - bounds.center).distance, lessThan(.01));
+    }
+    await tester.pumpAndSettle();
+    expect(thumb, findsNothing);
+    expect(button, findsNothing);
+  });
+
+  for (final curve in [Curves.linear, Curves.easeIn]) {
+    testWidgets(
+      'removal starts at the size reached while adding along $curve',
+      (tester) async {
+        final controller = await pumpOverview(tester, removalScale: .8);
+        controller.add(4, curve: curve);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 140));
+        final start = curve.transform(.4);
+        expect(scaleOf(tester, 4), closeTo(start, .001));
+        controller.remove(4);
+        await tester.pump();
+        expect(scaleOf(tester, 4), closeTo(start, .001));
+        rebuildParent(() {});
+        await tester.pump(const Duration(milliseconds: 70));
+        expect(scaleOf(tester, 4), closeTo(start * .9, .001));
+        final fade = find.ancestor(
+          of: find.text('T4'),
+          matching: find.byType(FadeTransition),
+        );
+        expect(
+          tester.widget<FadeTransition>(fade.first).opacity.value,
+          closeTo(start / 2, .001),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('T4'), findsNothing);
+      },
+    );
+  }
+
   for (final frames in [5, 15]) {
     testWidgets('a tab added again $frames frames into its removal shows', (
       tester,

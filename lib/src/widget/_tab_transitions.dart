@@ -140,31 +140,32 @@ class _ItemHold extends InheritedWidget {
 }
 
 /// Scales and fades a tab's thumbnail, page or remove button with
-/// [animation] along [curve], in as the tab is added, and out as it's
+/// [animation] along [entry]'s curve, in as the tab is added, and out as it's
 /// removed.
 ///
 /// The same widgets whether or not the tab is being added or removed, so
 /// its content keeps its State when the animation ends.
 class _TabPresence extends StatelessWidget {
   final Animation<double> animation;
-  final Curve curve;
+  final _TabEntry<Object?> entry;
   final Widget child;
 
   const _TabPresence({
     required this.animation,
-    required this.curve,
+    required this.entry,
     required this.child,
   });
 
   @override
   Widget build(BuildContext context) {
-    // Driven anew on each build, a curve listens to nothing of its own.
-    final curved = curve == Curves.linear
-        ? animation
-        : animation.drive(CurveTween(curve: curve));
+    final curved = entry.presenceCurve?.animate(animation) ?? animation;
+    final removal = entry.removal;
     return ScaleTransition(
-      scale: curved,
-      child: FadeTransition(opacity: curved, child: child),
+      scale: removal?.scale.animate(curved) ?? curved,
+      child: FadeTransition(
+        opacity: removal?.opacity?.animate(curved) ?? curved,
+        child: child,
+      ),
     );
   }
 }
