@@ -157,6 +157,7 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
     if (_activeTab == value) return;
 
     final hadSelection = _activeTab != null;
+    if (value == null) setPageLift(0);
     _activeTab = value;
     if (!hadSelection || value == null) _resetPageProgress();
     // Each thumbnail listens, and rebuilds if its tab expanded or stopped
@@ -221,6 +222,12 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
   }
 
   void _reportPage(int settled, {double? scrollingAt, bool canceled = false}) {
+    final tab = _model[settled];
+    // A jump away and back can leave the original page mounted. Retire its
+    // sibling pull at the change of selection, not at the swipe's midpoint.
+    if (scrollingAt == null && _pageProgress.value?.settledTab != tab) {
+      setPageLift(0);
+    }
     final page = scrollingAt ?? settled.toDouble();
     final trailing = _pages?.hasTrailingPage == true;
     final beyondTabs =
@@ -230,7 +237,7 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
       edgeDisplacement: trailing
           ? 0.0
           : beyondTabs * _kExpandedTabPageViewportFraction,
-      settledTab: _model[settled],
+      settledTab: tab,
       settledIndex: settled,
       isScrolling: scrollingAt != null,
       isCanceled: canceled,
@@ -413,6 +420,24 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
     }
   }
 
+  /// Lifts the settled page up by [distance] logical pixels from a sibling
+  /// control. The page shrinks about its center to 90% over the first 50
+  /// pixels, then keeps moving at that size above the fixed grid.
+  ///
+  /// Drive [distance] back to 0 on cancellation, or call [collapse] to fly
+  /// from the pulled page. Ignored during a page drag or flight. During a
+  /// turn only an existing pull can return toward 0, on the original page.
+  void setPageLift(double distance) {
+    assert(distance.isFinite && distance >= 0);
+    final page = pageProgress.value;
+    if (page == null || isTransitioning) return;
+    // A removal listener can run before the pager updates its indices.
+    if (page.settledIndex >= _model.tabCount) return;
+    final entry = _model.entryAt(page.settledIndex);
+    if (page.isScrolling && distance > entry.pageLift) return;
+    if (entry.tab == page.settledTab) entry.setPageLift?.call(distance);
+  }
+
   /// Zooms the expanded tab back into its thumbnail in the grid.
   ///
   /// A [duration] and [curve] override the controller's [transition]. A tab
@@ -420,21 +445,6 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
   /// over the duration and curve of the flight it's in.
   void collapse({Duration? duration, Curve? curve}) => _modeSwitch.collapse(
     transition._overriddenBy(duration: duration, curve: curve),
-  );
-
-  // Collapses the active tab from where a pull left its page: [expansion] of
-  // the way from its thumbnail to its page, flung at [velocity], in flights
-  // a second.
-  void _collapseFromPull({
-    required double velocity,
-    required double expansion,
-  }) => _modeSwitch.collapse(
-    transition,
-    // A fling the other way would land where it is at once.
-    velocity: max(0, velocity),
-    expansion: expansion,
-    // As high off the grid as the pull lifted it.
-    lift: 1 - expansion,
   );
 
   /// Lets go of the controller's listeners and its tabs' flights. Call it
