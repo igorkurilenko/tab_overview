@@ -22,10 +22,10 @@ import 'dart:ui' show lerpDouble;
 import 'package:animated_reorderable/animated_reorderable.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart' show SchedulerPhase;
+import 'package:flutter/widgets.dart';
 import 'package:hero_here/hero_here.dart';
 import 'package:tab_overview/src/widget/remove_tab_button.dart';
 
@@ -275,8 +275,8 @@ class TabOverview<T> extends StatefulWidget {
   /// One of the app's own can pick a thumbnail up sooner, or only by a part
   /// of it, such as an avatar, by the pointers it allows
   /// ([GestureRecognizer.isPointerAllowed]). This one picks a thumbnail up
-  /// after 250 ms. The multi-drag recognizers come from
-  /// `package:flutter/gestures.dart`, which `material.dart` doesn't export:
+  /// after 250 ms. Import `package:flutter/gestures.dart` for the multi-drag
+  /// recognizers:
   ///
   /// ```dart
   /// dragGestureRecognizerFactory: (context) =>
