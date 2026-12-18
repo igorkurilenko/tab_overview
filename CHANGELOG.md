@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.0]
+### Added
+- `removalScale` on `TabOverview.builder` sets how much of a thumbnail's size it keeps as it fades out on removal. It defaults to 0. Set it to 1 to fade without shrinking.
+- `TabOverviewController.setPageLift` lets a sibling control lift the expanded page. The page shrinks to 90% over the first 50 logical pixels, then keeps moving at that size above the fixed grid. Return the lift to 0 to cancel, or call `collapse()` to fly the page and its `TabHero` parts back to the thumbnail from their displayed positions and sizes.
+
 ## [0.6.0]
 ### Added
 - `allowPageSwipes: false` on `TabOverview.builder` disables paging gestures on the expanded pages while keeping `TabPageDragSurface` and programmatic paging available. Defaults to `true`.
