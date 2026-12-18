@@ -123,6 +123,38 @@ Future<void> expectTitleFlies(
 }
 
 void main() {
+  testWidgets('a pulled part takes off at its painted size and diverts once', (
+    tester,
+  ) async {
+    final controller = await pumpOverview(tester);
+    controller.expand(0);
+    await tester.pumpAndSettle();
+    Future<Rect> title() async =>
+        (await ScreenPixels.capture(tester, _screen)).where(_isTitle).bounds!;
+
+    controller.setPageLift(25);
+    await tester.pump();
+    final held = await title();
+    expect(held, const Rect.fromLTWH(628, 465, 114, 57));
+    // The last pointer move and release can arrive in the same frame.
+    controller.setPageLift(90);
+    controller.collapse();
+    await tester.pump();
+    expect(await title(), held);
+    await tester.pump();
+    expect(await title(), held);
+    await pumpFrames(tester, 6);
+    final turning = await title();
+    expect(turning.width, inExclusiveRange(60, held.width));
+    controller.expand(0);
+    await tester.pump();
+    expect(await title(), turning);
+    await tester.pump();
+    expect(await title(), turning);
+    await tester.pumpAndSettle();
+    expect(await title(), _pageTitleRect);
+  });
+
   testWidgets('delegating all app heroes still flies the tab and its parts', (
     tester,
   ) async {

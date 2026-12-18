@@ -32,6 +32,18 @@ class _TabVisit {
   final _TabSide side;
   Map<Object, Size>? sourceSizes;
   final partSizes = <Object, Size>{};
+
+  // hero_here measures a hero's transformed origin but uses its layout
+  // size. The page hero already has its pulled size; the parts inside
+  // FittedTab still have their full layout sizes.
+  double sourcePull = 0;
+
+  RectTween partTween(Rect? begin, Rect? end) {
+    if (sourcePull != 0 && begin != null) {
+      begin = begin.topLeft & (begin.size * _pulledScale(sourcePull));
+    }
+    return RectTween(begin: begin, end: end);
+  }
 }
 
 /// Builds the heroes of a tab, on its thumbnail and on its page: the tab's
@@ -62,6 +74,7 @@ mixin _TabHeroes<T> {
     _TabSide side,
     _FlightWiring flight, {
     HeroHereFlightShuttleBuilder? shuttle,
+    HeroHereFlightRectTweenFactory? rectTweenFactory,
     required Widget child,
   }) {
     final visit = entry.visit(side);
@@ -74,6 +87,7 @@ mixin _TabHeroes<T> {
       flightAnimationFactory: flight.animation,
       forwardFlightAnimation: flight.forward,
       flightShuttleBuilder: shuttle,
+      rectTweenFactory: rectTweenFactory,
       child: child,
     );
   }
@@ -148,6 +162,7 @@ mixin _TabHeroes<T> {
       role,
       side,
       controller._flights.followerOf(entry, part: tag),
+      rectTweenFactory: side == _TabSide.thumbnail ? visit.partTween : null,
       shuttle: (context, animation, fromHero, toHero) => _buildPartShuttle(
         animation: animation,
         tag: tag,

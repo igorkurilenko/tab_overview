@@ -132,14 +132,8 @@ class _ModeSwitch<T> {
     }
   }
 
-  /// Collapses the active tab by [asked], flung at [velocity] from
-  /// [expansion] of the way and [lift] off the grid, if given.
-  void collapse(
-    TabTransition asked, {
-    double? velocity,
-    double? expansion,
-    double lift = 0,
-  }) {
+  /// Collapses the active tab by [asked], flung at [velocity] if given.
+  void collapse(TabTransition asked, {double? velocity, double? pull}) {
     if (overview) {
       _takeBackWaitingExpand();
       return;
@@ -160,12 +154,15 @@ class _ModeSwitch<T> {
       return;
     }
 
+    // Both an on-page drag and a pull from another control leave the
+    // decoration as far toward the thumbnail as the page is lifted.
+    final pulled = pull ?? entry.visit(_TabSide.thumbnail).sourcePull;
     final flight = TabFlight(
       toPage: false,
       transition: asked,
       velocity: velocity,
-      expansion: expansion,
-      lift: lift,
+      expansion: 1 - pulled,
+      lift: pulled,
     );
     // The stand-in is where the flight lands, which the switch looks for
     // after its frame, so it's there in time.
@@ -247,10 +244,17 @@ class _ModeSwitch<T> {
   }
 
   void _expandWith(_TabEntry<T> entry, TabFlight flight) {
-    _controller._flights.ask(entry, flight);
-    // Collapsed in the same frame, the overview still has the pages, and
-    // switches back to them with the page where the collapse left it.
-    _controller._pages?.jumpToPage(_model.indexOfEntry(entry));
+    // A jump, collapse and reopen can all precede the next frame. If this
+    // page never left, its hero keeps the same key and won't start a flight.
+    if (entry.flight != null || entry.pageKey.currentContext == null) {
+      _controller._flights.ask(entry, flight);
+    }
+    // Taking back a collapse in the same frame keeps the original page.
+    // Its sibling has released the drag and won't drive it back to rest.
+    if (_controller._pages case final pages?) {
+      entry.setPageLift?.call(0);
+      pages.jumpToPage(_model.indexOfEntry(entry));
+    }
 
     _switchTo(const _Expanded());
   }

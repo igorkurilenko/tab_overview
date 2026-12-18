@@ -21,6 +21,8 @@ const _kPullToCollapseDistance = 50.0;
 const _kPullToCollapseVelocity = 300.0;
 const _kPulledTabScale = 0.9;
 
+double _pulledScale(double progress) => 1 - (1 - _kPulledTabScale) * progress;
+
 const _kPullGoBackDuration = Duration(milliseconds: 200);
 
 /// Lets a tab's page be pulled down to collapse the tab, if the overview's
@@ -72,19 +74,35 @@ class _PullToCollapseState<T> extends State<_PullToCollapse<T>>
 
   _TabEntry<T> get entry => widget.entry;
 
-  double get _progress =>
-      min(_distance.value, _kPullToCollapseDistance) / _kPullToCollapseDistance;
-
-  double get _scale => 1 - (1 - _kPulledTabScale) * _progress;
+  double _progress(double distance) =>
+      min(distance, _kPullToCollapseDistance) / _kPullToCollapseDistance;
 
   bool get _canPull =>
       overview.pullToCollapse &&
       !_collapsing &&
+      (_distance.value > 0 || entry.pull.value == 0) &&
       controller.isTabExpanded(entry.tab) &&
       entry.flight == null;
 
   @override
+  void initState() {
+    super.initState();
+    entry.setPageLift = _setPageLift;
+  }
+
+  // A sibling gesture drives the same layout around all the page's heroes.
+  void _setPageLift(double lift) {
+    if (_dragging || _distance.value > 0 || entry.pageLift == lift) return;
+    setState(() {
+      entry.pageLift = lift;
+      entry.pull.value = _progress(lift);
+    });
+  }
+
+  @override
   void dispose() {
+    entry.setPageLift = null;
+    entry.pageLift = 0;
     _distance.dispose();
     // After the frame: the page goes as the overview builds, when the grid,
     // which follows the pull, can't rebuild.
@@ -120,14 +138,23 @@ class _PullToCollapseState<T> extends State<_PullToCollapse<T>>
       semantics: _PullSemantics(on ? _handleSemanticPull : null),
       child: AnimatedBuilder(
         animation: _distance,
-        builder: (context, child) => Transform.translate(
-          offset: Offset(0, _distance.value),
-          child: FractionallySizedBox(
-            widthFactor: _scale,
-            heightFactor: _scale,
-            child: child,
-          ),
-        ),
+        builder: (context, child) {
+          final pulled = entry.pull.value;
+          // Remember the size shown, even if the gesture sends a final
+          // update and releases before the next frame.
+          if (_distance.value == 0 && entry.flight == null) {
+            entry.visit(_TabSide.thumbnail).sourcePull = pulled;
+          }
+          final scale = _pulledScale(pulled);
+          return Transform.translate(
+            offset: Offset(0, _distance.value - entry.pageLift),
+            child: FractionallySizedBox(
+              widthFactor: scale,
+              heightFactor: scale,
+              child: child,
+            ),
+          );
+        },
         child: widget.child,
       ),
     );
@@ -160,7 +187,8 @@ class _PullToCollapseState<T> extends State<_PullToCollapse<T>>
     return found;
   }
 
-  void _handleDistanceChanged() => entry.pull.value = _progress;
+  void _handleDistanceChanged() =>
+      entry.pull.value = _progress(_distance.value);
 
   // A screen reader's scroll of the page, which pulls it as far as a drag
   // would, as a GestureDetector's vertical drag has it.
@@ -201,7 +229,7 @@ class _PullToCollapseState<T> extends State<_PullToCollapse<T>>
   // Collapses the tab if the page is let go far enough down, or moving down
   // fast enough, and lets it go back otherwise.
   void _letGo(Velocity velocity) {
-    final progress = _progress;
+    final progress = _progress(_distance.value);
     final pixelsPerSecond = velocity.pixelsPerSecond;
     if (progress < 1 && pixelsPerSecond.dy < _kPullToCollapseVelocity) {
       _goBack();
@@ -210,13 +238,14 @@ class _PullToCollapseState<T> extends State<_PullToCollapse<T>>
 
     _collapsing = true;
     final size = context.size!;
-    controller._collapseFromPull(
+    controller._modeSwitch.collapse(
+      controller.transition,
+      pull: progress,
       // In flights a second, as hero_here's show details example has it.
       velocity: Offset(
         pixelsPerSecond.dx / size.width,
         pixelsPerSecond.dy / size.height,
       ).distance,
-      expansion: 1 - progress,
     );
   }
 

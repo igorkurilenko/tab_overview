@@ -84,16 +84,6 @@ class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
       ? lerpDouble(_kThumbsGridOpacityWhenExpanded, 1, pulled)!
       : 1.0;
 
-  // How far the expanded tab's page is pulled to collapse it, if a tab is
-  // expanded.
-  ValueListenable<double> get _activePull {
-    final tab = controller.activeTab;
-    final entry = tab == null ? null : model.entryOf(tab);
-    return entry?.pull ?? _notPulled;
-  }
-
-  static final _notPulled = ValueNotifier<double>(0);
-
   // The active tab's flight, while it flies.
   TabFlight? get _activeFlight => controller._flights.of(controller.activeTab);
 
@@ -286,11 +276,15 @@ class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
       // A swipe changes the active tab, whose page may be pulled.
       child: ListenableBuilder(
         listenable: controller,
-        builder: (context, items) => ValueListenableBuilder<double>(
-          valueListenable: _activePull,
-          builder: (context, pulled, items) => _buildZoom(pulled, items!),
-          child: items,
-        ),
+        builder: (context, items) {
+          final tab = controller.activeTab;
+          final entry = tab == null ? null : model.entryOf(tab);
+          return ListenableBuilder(
+            listenable: entry?.pull ?? kAlwaysDismissedAnimation,
+            builder: (context, items) => _buildZoom(entry, items!),
+            child: items,
+          );
+        },
         child: _items ??= _buildItems(),
       ),
     );
@@ -300,12 +294,15 @@ class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
   // overview switches to the grid. A pull on the expanded tab's page brings
   // it back as far as the page is pulled, at once: the grid follows the
   // pull, and a collapse let go of carries on from where the pull left it.
-  Widget _buildZoom(double pulled, Widget items) {
-    final transition = _activeFlight?.transition ?? controller.transition;
+  Widget _buildZoom(_TabEntry<T>? entry, Widget items) {
+    final pulled = entry?.pull.value ?? 0;
     final followsPull = controller.expanded && pulled > 0;
+    final transition = followsPull
+        ? controller.transition
+        : _activeFlight?.transition ?? controller.transition;
     final duration = followsPull ? Duration.zero : transition.duration;
     return AnimatedScale(
-      scale: thumbsGridScale(pulled),
+      scale: (entry?.pageLift ?? 0) > 0 ? 1 : thumbsGridScale(pulled),
       duration: duration,
       curve: transition.curve,
       child: AnimatedOpacity(

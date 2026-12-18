@@ -150,6 +150,189 @@ void expectExpandedAtFullSize(
 }
 
 void main() {
+  testWidgets('a lift from another control shrinks and reverses in place', (
+    tester,
+  ) async {
+    final controller = await pumpExpanded(tester);
+    controller.setPageLift(25);
+    await tester.pump();
+    const halfway = Rect.fromLTRB(20, -10, 780, 560);
+    expect(tester.getRect(page()), rectMoreOrLessEquals(halfway));
+    expect(gridOpacity(tester), moreOrLessEquals(.5));
+    expect(gridScale(tester), 1);
+    expect(cornerRadii(tester), contains(16));
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.getRect(page()), rectMoreOrLessEquals(halfway));
+
+    controller.setPageLift(50);
+    await tester.pump();
+    expect(
+      tester.getRect(page()),
+      rectMoreOrLessEquals(const Rect.fromLTRB(40, -20, 760, 520)),
+    );
+    expect(gridOpacity(tester), 1);
+    expect(gridScale(tester), 1);
+    controller.setPageLift(25);
+    await tester.pump();
+    expect(tester.getRect(page()), rectMoreOrLessEquals(halfway));
+    controller.setPageLift(0);
+    await tester.pumpAndSettle();
+    expectExpandedAtFullSize(tester, controller);
+    expect(gridOpacity(tester), 0);
+  });
+
+  testWidgets('a page turn lets a sibling pull return but not start again', (
+    tester,
+  ) async {
+    final controller = await pumpExpanded(tester);
+    controller.setPageLift(50);
+    await tester.pump();
+    final turn = await tester.startGesture(tester.getCenter(page()));
+    await turn.moveBy(const Offset(-30, 0));
+    await turn.moveBy(const Offset(-560, 0));
+    await tester.pump();
+    expect(controller.activeTab, 2);
+    expect(controller.pageProgress.value!.settledTab, 1);
+    controller.setPageLift(25);
+    await tester.pump();
+    expect(tester.getSize(page()).width, closeTo(760, .01));
+    controller.setPageLift(50);
+    await tester.pump();
+    expect(tester.getSize(page()).width, closeTo(760, .01));
+    controller.setPageLift(0);
+    await tester.pump();
+    controller.setPageLift(50);
+    await tester.pump();
+    expect(controller.pageProgress.value!.isScrolling, isTrue);
+    expect(tester.getSize(page()).width, closeTo(800, .01));
+    await turn.cancel();
+    await tester.pumpAndSettle();
+    expectExpandedAtFullSize(tester, controller);
+  });
+
+  testWidgets('a lifted page keeps moving above a fixed grid at minimum size', (
+    tester,
+  ) async {
+    final controller = await pumpExpanded(tester);
+    for (final lift in [30.0, 50.0, 275.0, 80.0, 25.0]) {
+      final progress = (lift / 50).clamp(0.0, 1.0);
+      controller.setPageLift(lift);
+      await tester.pump();
+      final rect = tester.getRect(page());
+      expect(rect.center, offsetMoreOrLessEquals(Offset(400, 300 - lift)));
+      expect(rect.width, closeTo(800 - 80 * progress, .001));
+      expect(gridScale(tester), 1);
+    }
+    controller.setPageLift(0);
+    await tester.pumpAndSettle();
+    expectExpandedAtFullSize(tester, controller);
+  });
+
+  testWidgets('reselecting a page before the next frame retires its pull', (
+    tester,
+  ) async {
+    final controller = await pumpExpanded(tester);
+    for (final other in [2, null]) {
+      controller.setPageLift(30);
+      await tester.pump();
+      expect(tester.getSize(page()).width, closeTo(752, .01));
+      controller.activeTab = other;
+      controller.activeTab = 1;
+      await tester.pump();
+      expectExpandedAtFullSize(tester, controller);
+    }
+  });
+
+  testWidgets('reopening the still mounted page accepts a fresh pull', (
+    tester,
+  ) async {
+    final controller = await pumpExpanded(tester);
+    controller.setPageLift(50);
+    await tester.pump();
+    controller.activeTab = 2;
+    controller.collapse();
+    controller.expand(1);
+    await tester.pumpAndSettle();
+    expectExpandedAtFullSize(tester, controller);
+    expect(controller.isTransitioning, isFalse);
+    controller.setPageLift(25);
+    await tester.pump();
+    expect(tester.getSize(page()).width, closeTo(760, .01));
+  });
+
+  testWidgets('a sibling pull hands its decoration to the collapse flight', (
+    tester,
+  ) async {
+    final controller = await pumpExpanded(tester);
+    controller.setPageLift(25);
+    await tester.pump();
+    controller.collapse();
+    controller.setPageLift(0);
+    await tester.pump();
+    await tester.pump();
+    expect(cornerRadii(tester), contains(16));
+    await tester.pumpAndSettle();
+    expectCollapsed(tester, controller);
+    controller.setPageLift(50);
+    controller.expand(1);
+    await tester.pump();
+    controller.setPageLift(50);
+    await tester.pumpAndSettle();
+    expectExpandedAtFullSize(tester, controller);
+  });
+
+  testWidgets('a sibling control cannot take over a drag on the page', (
+    tester,
+  ) async {
+    final controller = await pumpExpanded(tester);
+    final drag = await tester.startGesture(tester.getCenter(page()));
+    await drag.moveBy(const Offset(0, 20));
+    await drag.moveBy(const Offset(0, 25));
+    await tester.pump();
+    final pulled = tester.getRect(page());
+    controller.setPageLift(120);
+    await tester.pump();
+    expect(tester.getRect(page()), pulled);
+    expect(gridOpacity(tester), moreOrLessEquals(.5));
+    await drag.cancel();
+    await tester.pumpAndSettle();
+    expectExpandedAtFullSize(tester, controller);
+  });
+
+  testWidgets('taking back a sibling collapse leaves no pull on the page', (
+    tester,
+  ) async {
+    final controller = await pumpExpanded(tester);
+    controller.setPageLift(30);
+    await tester.pump();
+    controller.collapse();
+    controller.expand(1);
+    await tester.pumpAndSettle();
+    expectExpandedAtFullSize(tester, controller);
+    expect(gridOpacity(tester), 0);
+  });
+
+  testWidgets('a sibling pull follows its page when earlier tabs go away', (
+    tester,
+  ) async {
+    final controller = await pumpExpanded(tester);
+    controller.setPageLift(25);
+    await tester.pump();
+    final held = tester.getRect(page());
+    controller.addTabRemovedListener((_) => controller.setPageLift(50));
+    controller.remove(0);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(page()), rectMoreOrLessEquals(held));
+    controller.setPageLift(0);
+    await tester.pumpAndSettle();
+    expectExpandedAtFullSize(tester, controller);
+    controller.remove(1);
+    await tester.pumpAndSettle();
+    controller.expand(2);
+    await tester.pumpAndSettle();
+    expectExpandedAtFullSize(tester, controller);
+  });
+
   testWidgets('a tab pulled far enough collapses when let go', (tester) async {
     final controller = await pumpExpanded(tester);
 

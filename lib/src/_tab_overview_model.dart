@@ -160,6 +160,10 @@ class _TabEntry<T> extends ChangeNotifier {
   /// from the page's hero after the page is gone.
   final pull = ValueNotifier<double>(0);
 
+  // Only the mounted page can accept a pull from outside the pager.
+  ValueChanged<double>? setPageLift;
+  double pageLift = 0;
+
   /// The size the grid last laid the tab's thumbnail out at, which a flight
   /// lays a thumbnail of the app's own out at, so it keeps its layout as the
   /// flight grows or shrinks it.
@@ -174,6 +178,8 @@ class _TabEntry<T> extends ChangeNotifier {
 
   void leaveSide(_TabSide side) {
     final source = _heroVisits.remove(side);
+    // A diversion starts at the shuttle's own (already scaled) rect.
+    source?.sourcePull = 0;
     visit(side.other).sourceSizes = source?.partSizes;
   }
 
