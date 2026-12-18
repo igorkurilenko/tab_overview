@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.7.1]
+### Changed
+- The default close button now uses `material_ui` instead of Flutter's deprecated `material.dart`. The rest of the overview uses Flutter widgets directly.
+
 ## [0.7.0]
 ### Added
 - `removalScale` on `TabOverview.builder` sets how much of a thumbnail's size it keeps as it fades out on removal. It defaults to 0. Set it to 1 to fade without shrinking.

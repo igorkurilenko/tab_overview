@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The close button the overview shows on a tab by default, at its top right
 /// corner, which removes the tab. Use it in a `removeTabButtonBuilder` to
