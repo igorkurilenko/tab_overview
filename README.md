@@ -50,7 +50,7 @@ This command will automatically add the latest version of `tab_overview` to your
 Below is a comprehensive example to help you get started with `TabOverview`, demonstrating tab management with thumbnails, reordering, and removal.
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:tab_overview/tab_overview.dart';
 
 void main() {
@@ -382,6 +382,10 @@ TabOverview<Chat>.builder(
 
 A part that's a scaled copy of the other, such as a name set bigger, grows or shrinks as it flies, and a message wrapped to another width fades from the one into the other, each keeping its own lines, so no word jumps from line to line. The [chats example](https://github.com/igorkurilenko/tab_overview/tree/main/example/lib/chat_tabs) shows chats as cards that open into their pages this way.
 
+Set `keepTextSize: true` on both `TabHero`s to crossfade text at its original size and leading edge. If a control appears on only one side, use `TabHero.placeholder` with the matching tag and a size on the other side.
+
+Use `thumbnailSurfaceRect` to describe the picture within a custom thumbnail. The page surface then zooms into just that rectangle, leaving a caption outside it. `pageSurfaceOutset` extends the painted surface beyond the page without moving its content.
+
 ### Heroes shared with a sibling
 
 To fly a `HeroHere` between a tab's page and a sibling, put one `HeroHereSwitcher` around both. Give the two heroes the same tag and different keys. On `TabOverview.builder`, use `flies: (tag) => tag is! DocumentTag` to leave `DocumentTag` heroes to the outer switcher. Change the outer switcher's `switchKey` when the hero changes places. By default the overview handles all tags. Tabs, close buttons and `TabHero` parts always fly inside the overview.
@@ -390,7 +394,9 @@ To fly a `HeroHere` between a tab's page and a sibling, put one `HeroHereSwitche
 
 With `pullToCollapse: true`, the expanded tab can be pulled down to collapse it, as in hero_here's show details example. It's pulled by a drag on a part of it outside its scroll views, such as an app bar above a list, or anywhere on a tab without one. A drag that starts in a vertical scroll view never pulls the tab, whatever the pointer: it scrolls the view, unless the view doesn't scroll with that pointer, as a list doesn't with a mouse by default. So a list never pulls its tab, whether it's at its top or, as a chat's list is, at its bottom. As it's pulled, the tab shrinks and its corners round toward `thumbnailDecoration`'s. Let go once it's pulled 50 pixels, or while it moves down fast, and it collapses into its thumbnail from where it is, at the speed it had. Otherwise it goes back.
 
-It's off by default.
+It's off by default. `topBarBuilder` builds a fixed header over each page, or over the grid when the tab is null. A page header moves with its page during a pull. A sibling can follow the downward drag and return with `controller.pagePull`.
+
+For custom motion, `pullGeometry` receives the signed drag in logical pixels (positive down, negative for a lift) and the page height. Return the page's scale and vertical offset. The default behavior needs no callback.
 
 ## License
 

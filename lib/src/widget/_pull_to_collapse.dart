@@ -23,6 +23,9 @@ const _kPulledTabScale = 0.9;
 
 double _pulledScale(double progress) => 1 - (1 - _kPulledTabScale) * progress;
 
+double _pullProgress(double distance) =>
+    min(distance.abs(), _kPullToCollapseDistance) / _kPullToCollapseDistance;
+
 const _kPullGoBackDuration = Duration(milliseconds: 200);
 
 /// Lets a tab's page be pulled down to collapse the tab, if the overview's
@@ -46,6 +49,7 @@ class _PullToCollapse<T> extends StatefulWidget {
   final Widget child;
 
   const _PullToCollapse({
+    super.key,
     required this.overview,
     required this.entry,
     required this.child,
@@ -74,9 +78,6 @@ class _PullToCollapseState<T> extends State<_PullToCollapse<T>>
 
   _TabEntry<T> get entry => widget.entry;
 
-  double _progress(double distance) =>
-      min(distance, _kPullToCollapseDistance) / _kPullToCollapseDistance;
-
   bool get _canPull =>
       overview.pullToCollapse &&
       !_collapsing &&
@@ -95,7 +96,7 @@ class _PullToCollapseState<T> extends State<_PullToCollapse<T>>
     if (_dragging || _distance.value > 0 || entry.pageLift == lift) return;
     setState(() {
       entry.pageLift = lift;
-      entry.pull.value = _progress(lift);
+      entry.pull.value = -lift;
     });
   }
 
@@ -138,23 +139,32 @@ class _PullToCollapseState<T> extends State<_PullToCollapse<T>>
       semantics: _PullSemantics(on ? _handleSemanticPull : null),
       child: AnimatedBuilder(
         animation: _distance,
-        builder: (context, child) {
-          final pulled = entry.pull.value;
-          // Remember the size shown, even if the gesture sends a final
-          // update and releases before the next frame.
-          if (_distance.value == 0 && entry.flight == null) {
-            entry.visit(_TabSide.thumbnail).sourcePull = pulled;
-          }
-          final scale = _pulledScale(pulled);
-          return Transform.translate(
-            offset: Offset(0, _distance.value - entry.pageLift),
-            child: FractionallySizedBox(
-              widthFactor: scale,
-              heightFactor: scale,
-              child: child,
-            ),
-          );
-        },
+        builder: (context, child) => LayoutBuilder(
+          builder: (context, bounds) {
+            final pulled = _pullProgress(entry.pull.value);
+            final drag = _distance.value - entry.pageLift;
+            final geometry = overview.pullGeometry?.call(
+              drag,
+              bounds.maxHeight,
+            );
+            final scale = geometry?.scale ?? _pulledScale(pulled);
+            // Remember the size shown, even if the gesture sends a final
+            // update and releases before the next frame.
+            if (entry.flight == null) {
+              final visit = entry.visit(_TabSide.thumbnail);
+              visit.sourcePull = pulled;
+              visit.sourceScale = scale;
+            }
+            return Transform.translate(
+              offset: Offset(0, geometry?.offset ?? drag),
+              child: FractionallySizedBox(
+                widthFactor: scale,
+                heightFactor: scale,
+                child: child,
+              ),
+            );
+          },
+        ),
         child: widget.child,
       ),
     );
@@ -187,8 +197,7 @@ class _PullToCollapseState<T> extends State<_PullToCollapse<T>>
     return found;
   }
 
-  void _handleDistanceChanged() =>
-      entry.pull.value = _progress(_distance.value);
+  void _handleDistanceChanged() => entry.pull.value = _distance.value;
 
   // A screen reader's scroll of the page, which pulls it as far as a drag
   // would, as a GestureDetector's vertical drag has it.
@@ -200,6 +209,7 @@ class _PullToCollapseState<T> extends State<_PullToCollapse<T>>
 
   void _handleDragStart(DragStartDetails details) {
     if (!_canPull) return;
+    controller._pagePull.parent = _distance;
     _dragging = true;
   }
 
@@ -229,7 +239,7 @@ class _PullToCollapseState<T> extends State<_PullToCollapse<T>>
   // Collapses the tab if the page is let go far enough down, or moving down
   // fast enough, and lets it go back otherwise.
   void _letGo(Velocity velocity) {
-    final progress = _progress(_distance.value);
+    final progress = _pullProgress(_distance.value);
     final pixelsPerSecond = velocity.pixelsPerSecond;
     if (progress < 1 && pixelsPerSecond.dy < _kPullToCollapseVelocity) {
       _goBack();

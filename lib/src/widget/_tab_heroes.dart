@@ -37,10 +37,11 @@ class _TabVisit {
   // size. The page hero already has its pulled size; the parts inside
   // FittedTab still have their full layout sizes.
   double sourcePull = 0;
+  double sourceScale = 1;
 
   RectTween partTween(Rect? begin, Rect? end) {
-    if (sourcePull != 0 && begin != null) {
-      begin = begin.topLeft & (begin.size * _pulledScale(sourcePull));
+    if (sourceScale != 1 && begin != null) {
+      begin = begin.topLeft & (begin.size * sourceScale);
     }
     return RectTween(begin: begin, end: end);
   }
@@ -143,18 +144,14 @@ mixin _TabHeroes<T> {
   }) => _TabPlace(
     entry: entry,
     side: side,
-    buildPart: (tag, child) => _partHero(entry, tag, side, child),
+    buildPart: (part) => _partHero(entry, side, part),
     child: child,
   );
 
   // The hero of the part of [entry]'s tab that a [TabHero] with [tag] is,
   // on its [side], which flies in step with the tab.
-  Widget _partHero(
-    _TabEntry<T> entry,
-    Object tag,
-    _TabSide side,
-    Widget child,
-  ) {
+  Widget _partHero(_TabEntry<T> entry, _TabSide side, TabHero part) {
+    final tag = part.tag;
     final role = _partRole(tag);
     final visit = entry.visit(side);
     return _hero(
@@ -172,7 +169,8 @@ mixin _TabHeroes<T> {
       ),
       child: _LaidOutSize(
         onLayout: (size) => visit.partSizes[tag] = size,
-        child: child,
+        keepTextSize: part.keepTextSize,
+        child: part.child,
       ),
     );
   }

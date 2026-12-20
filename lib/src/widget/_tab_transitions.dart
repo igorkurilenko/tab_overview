@@ -32,6 +32,7 @@ class _TabDecoration<T> extends StatelessWidget {
   /// neither flies nor is pulled.
   final bool onPage;
   final ValueListenable<double>? pull;
+  final Animation<double>? pageShown;
   final Widget child;
 
   const _TabDecoration({
@@ -39,6 +40,7 @@ class _TabDecoration<T> extends StatelessWidget {
     required this.entry,
     required this.onPage,
     this.pull,
+    this.pageShown,
     required this.child,
   });
 
@@ -51,11 +53,53 @@ class _TabDecoration<T> extends StatelessWidget {
       return AnimatedBuilder(
         animation: flight?.animation ?? pull ?? kAlwaysCompleteAnimation,
         builder: (context, child) {
+          final surfaceRect = overview.thumbnailSurfaceRect;
+          final shown = clampDouble(pageShown?.value ?? (onPage ? 1 : 0), 0, 1);
           final decoration = overview._buildTabDecoration(
             context,
             entry.tab,
-            _zoomOf(flight, pull?.value ?? 0),
+            _zoomOf(flight, _pullProgress(pull?.value ?? 0)),
+            surfaceExpansion: surfaceRect == null ? null : shown,
           );
+          if (surfaceRect != null) {
+            return LayoutBuilder(
+              builder: (context, bounds) {
+                final size = bounds.biggest;
+                final rect = onPage
+                    ? _pageSurface(context, size, surfaceRect, shown)
+                    : surfaceRect(size);
+                return Stack(
+                  fit: StackFit.expand,
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (!rect.isEmpty)
+                      Positioned.fromRect(
+                        rect: rect,
+                        child: Container(
+                          decoration: decoration,
+                          clipBehavior: overview._tabClip(decoration),
+                          child: onPage
+                              ? Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    Positioned(
+                                      left: -rect.left,
+                                      top: -rect.top,
+                                      width: size.width,
+                                      height: size.height,
+                                      child: child!,
+                                    ),
+                                  ],
+                                )
+                              : null,
+                        ),
+                      ),
+                    if (!onPage) child!,
+                  ],
+                );
+              },
+            );
+          }
           return Container(
             clipBehavior: overview._tabClip(decoration),
             decoration: decoration,
@@ -67,6 +111,32 @@ class _TabDecoration<T> extends StatelessWidget {
     },
     child: child,
   );
+
+  Rect _pageSurface(
+    BuildContext context,
+    Size size,
+    Rect Function(Size) pictureRect,
+    double shown,
+  ) {
+    final cell = entry.thumbnailSize ?? Size.zero;
+    final picture = cell.isEmpty ? Rect.zero : pictureRect(cell);
+    final margins = EdgeInsets.fromLTRB(
+      picture.left,
+      picture.top,
+      cell.width - picture.right,
+      cell.height - picture.bottom,
+    );
+    // The hero flies between the cell and the page. Only the cell's
+    // contribution has caption margins; only the page's has overscan.
+    final remaining = 1 - shown;
+    final pageWidth =
+        (TabContentSize.maybeOf(context) ?? MediaQuery.sizeOf(context)).width;
+    final pageWidthHere = max(0.0, size.width - remaining * cell.width);
+    final bleed = pageWidth > 0
+        ? overview.pageSurfaceOutset * pageWidthHere / pageWidth
+        : 0.0;
+    return (margins * remaining).deflateRect(Offset.zero & size).inflate(bleed);
+  }
 
   // Where the tab is: as far as its flight has taken it, or its page is
   // [pulled], or, with neither, where it rests.

@@ -41,36 +41,42 @@ class _ZoomingTab<T> extends StatelessWidget {
   final Animation<double> pageShown;
 
   @override
-  Widget build(BuildContext context) => _InTabShuttle(
-    entry: entry,
-    child: _TabPresence(
-      animation: entry.presence ?? kAlwaysCompleteAnimation,
+  Widget build(BuildContext context) {
+    Widget surface(Widget child) => _TabDecoration<T>(
+      overview: overview,
       entry: entry,
-      child: _TabDecoration<T>(
-        overview: overview,
-        entry: entry,
-        onPage: true,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            FadeTransition(
-              opacity: _Eased(pageShown, _kPageFadeIn),
-              child: _AtTabWidth(
-                child: overview.tabBuilder(context, entry.tab),
-              ),
-            ),
-            FadeTransition(
-              opacity: _Eased(pageShown, _kThumbnailFadeOut, fadesOut: true),
-              child: _atItsSize(
-                entry.thumbnailSize,
-                overview._buildTabThumbnail(context, entry.tab),
-              ),
-            ),
-          ],
+      onPage: true,
+      pageShown: pageShown,
+      child: child,
+    );
+    final insetSurface = overview.thumbnailSurfaceRect != null;
+    final page = FadeTransition(
+      opacity: _Eased(pageShown, _kPageFadeIn),
+      child: _AtTabWidth(child: overview._pageContent(context, entry.tab)),
+    );
+    final contents = Stack(
+      fit: StackFit.expand,
+      clipBehavior: Clip.none,
+      children: [
+        insetSurface ? surface(page) : page,
+        FadeTransition(
+          opacity: _Eased(pageShown, _kThumbnailFadeOut, fadesOut: true),
+          child: _atItsSize(
+            entry.thumbnailSize,
+            overview._buildTabThumbnail(context, entry.tab),
+          ),
         ),
+      ],
+    );
+    return _InTabShuttle(
+      entry: entry,
+      child: _TabPresence(
+        animation: entry.presence ?? kAlwaysCompleteAnimation,
+        entry: entry,
+        child: insetSurface ? contents : surface(contents),
       ),
-    ),
-  );
+    );
+  }
 
   // [thumbnail] laid out at [size] and scaled to the width it's given, at
   // its top, so a list row keeps its layout as the zoom grows. Without a

@@ -315,14 +315,20 @@ class _ExpandedTabState<T> extends State<_ExpandedTab<T>>
     _cancelWidth = null;
     final progress = controller.pageProgress.value;
     if (progress == null || !progress.isScrolling) return;
-    final page = pageController.page!;
-    // Touching a moving page holds it between tabs, not a selection.
-    if (page != page.roundToDouble()) return;
+    final visible = pageController.page!;
+    final page = visible.round();
+    if ((visible - page).abs() > precisionErrorTolerance ||
+        pageController.position.outOfRange) {
+      // A stopped glide may leave both the page and its linked editor
+      // between tabs. A finger holding the page is excluded by _canSettle.
+      if (_linkedPaging) _turnBack(page);
+      return;
+    }
     _fling.stop();
     final swipe = _swiping;
     _swiping = false;
     if (page < model.tabCount) {
-      controller._reportPage(page.toInt(), canceled: progress.isCanceled);
+      controller._reportPage(page, canceled: progress.isCanceled);
     } else {
       try {
         if (swipe) overview.onTrailingSwipe?.call();
@@ -399,7 +405,7 @@ class _ExpandedTabState<T> extends State<_ExpandedTab<T>>
       child: placeTab(
         entry,
         side: _TabSide.page,
-        child: overview.tabBuilder(context, tab),
+        child: overview._pageContent(context, tab),
       ),
     );
     tabWidget = _TabDecoration<T>(

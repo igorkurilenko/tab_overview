@@ -109,6 +109,24 @@ class TabOverview<T> extends StatefulWidget {
   /// built anew as the tab zooms in or out.
   final ModelWidgetBuilder<T> tabBuilder;
 
+  /// A header above the grid (null selection) or a tab's content. It does
+  /// not scroll with the content, but travels with the tab during a pull.
+  final Widget Function(BuildContext, T?)? topBarBuilder;
+
+  Widget _pageContent(BuildContext context, T tab) {
+    final page = tabBuilder(context, tab);
+    final bar = topBarBuilder;
+    return bar == null
+        ? page
+        : Stack(
+            fit: StackFit.expand,
+            children: [
+              page,
+              Positioned(top: 0, left: 0, right: 0, child: bar(context, tab)),
+            ],
+          );
+  }
+
   /// Whether swipes and horizontal scroll events on the expanded pages
   /// turn them. Defaults to true.
   ///
@@ -215,6 +233,13 @@ class TabOverview<T> extends StatefulWidget {
   /// empty [BoxDecoration] by default.
   final Decoration expandedTabDecoration;
 
+  /// Only this part of a custom thumbnail carries the page surface.
+  /// Captions outside it keep their normal layout and hero flights.
+  final Rect Function(Size thumbnailSize)? thumbnailSurfaceRect;
+
+  /// Extra surface beyond each page edge, without insetting its content.
+  final double pageSurfaceOutset;
+
   /// Builds each tab's decoration, at rest and as it zooms or its page is
   /// pulled, from the one between [thumbnailDecoration] and
   /// [expandedTabDecoration] where the tab is, and from how far it is on
@@ -256,6 +281,11 @@ class TabOverview<T> extends StatefulWidget {
   ///
   /// Off by default.
   final bool pullToCollapse;
+
+  /// Interactive page geometry for a signed vertical drag (down is positive).
+  /// Sibling controls can use the same geometry without moving the viewport.
+  final ({double scale, double offset}) Function(double drag, double height)?
+  pullGeometry;
 
   /// Whether the user may remove a tab: its thumbnail shows a close button
   /// and swipes away to the left.
@@ -343,6 +373,7 @@ class TabOverview<T> extends StatefulWidget {
     this.removeTabButtonBuilder,
     this.thumbnailsGridPadding,
     this.thumbnailsGridDelegate,
+    this.topBarBuilder,
     this.tabThumbnailBuilder,
     this.trailingThumbnailCount = 0,
     this.trailingThumbnailBuilder,
@@ -353,13 +384,19 @@ class TabOverview<T> extends StatefulWidget {
     this.scrollBehavior,
     Decoration? thumbnailDecoration,
     Decoration? expandedTabDecoration,
+    this.thumbnailSurfaceRect,
+    this.pageSurfaceOutset = 0,
     this.tabDecorationBuilder,
     this.pullToCollapse = false,
+    this.pullGeometry,
     this.isTabRemovable,
     this.isTabReorderable,
     this.dragGestureRecognizerFactory,
     this.heldThumbnailBuilder,
-  }) : assert(removalScale >= 0 && removalScale <= 1),
+  }) : assert(pageSurfaceOutset >= 0),
+       assert(pageSurfaceOutset == 0 || thumbnailSurfaceRect != null),
+       assert(thumbnailSurfaceRect == null || tabThumbnailBuilder != null),
+       assert(removalScale >= 0 && removalScale <= 1),
        assert(trailingThumbnailCount >= 0),
        assert(trailingThumbnailCount == 0 || trailingThumbnailBuilder != null),
        thumbnailDecoration = thumbnailDecoration ?? const BoxDecoration(),
@@ -373,17 +410,21 @@ class TabOverview<T> extends StatefulWidget {
   // What tabDecorationBuilder builds for [tab] at [zoom], or
   // TabDecorations.lifted, from the decoration between the thumbnail's and
   // the page's where the tab is.
-  Decoration _buildTabDecoration(BuildContext context, T tab, TabZoom zoom) =>
-      (tabDecorationBuilder ?? _liftedByDefault)(
-        context,
-        tab,
-        Decoration.lerp(
-          thumbnailDecoration,
-          expandedTabDecoration,
-          zoom.expansion,
-        )!,
-        zoom,
-      );
+  Decoration _buildTabDecoration(
+    BuildContext context,
+    T tab,
+    TabZoom zoom, {
+    double? surfaceExpansion,
+  }) => (tabDecorationBuilder ?? _liftedByDefault)(
+    context,
+    tab,
+    Decoration.lerp(
+      thumbnailDecoration,
+      expandedTabDecoration,
+      surfaceExpansion ?? zoom.expansion,
+    )!,
+    zoom,
+  );
 
   // What tabThumbnailBuilder builds, or the tab's content in a FittedTab.
   Widget _buildTabThumbnail(BuildContext context, T tab) =>
@@ -394,11 +435,14 @@ class TabOverview<T> extends StatefulWidget {
   State<TabOverview<T>> createState() => _TabOverviewState<T>();
 }
 
-class _TabOverviewState<T> extends State<TabOverview<T>> {
+class _TabOverviewState<T> extends State<TabOverview<T>> with _TabHeroes<T> {
   final _thumbnailsGridKey = GlobalKey<_TabThumbnailsGridState<T>>();
   var _expandedTabKey = GlobalKey<_ExpandedTabState<T>>();
 
+  @override
   TabOverviewController<T> get controller => widget.controller;
+  @override
+  TabOverview<T> get overview => widget;
 
   bool get expanded => controller.mode == TabOverviewMode.expanded;
 
@@ -501,6 +545,13 @@ class _TabOverviewState<T> extends State<TabOverview<T>> {
           ),
         ),
         if (expanded) _ExpandedTab<T>(key: _expandedTabKey, overview: widget),
+        if (!expanded && widget.topBarBuilder != null)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: widget.topBarBuilder!(context, null),
+          ),
       ],
     ),
   );

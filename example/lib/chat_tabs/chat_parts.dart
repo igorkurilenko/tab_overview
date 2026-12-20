@@ -14,7 +14,7 @@
 
 // What a chat's card and its page both show, and what flies between them.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:tab_overview/tab_overview.dart';
 
 import 'chat.dart';

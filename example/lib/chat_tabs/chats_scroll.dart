@@ -15,7 +15,7 @@
 // How the chats' cards and pages scroll.
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Scrolls as Material does, dragged with any pointer, the mouse too, and,
 /// with a [cardExtent], snaps to a whole card of it, its gap to the next

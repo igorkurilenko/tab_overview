@@ -14,7 +14,7 @@
 
 // A chat's card in the overview, which opens into the chat's page.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:tab_overview/tab_overview.dart';
 
 import '../style/style.dart';
