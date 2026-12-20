@@ -1,5 +1,5 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tab_overview/tab_overview.dart';
@@ -37,6 +37,7 @@ Future<TabOverviewController<int>> pumpExpanded(
   bool pullToCollapse = true,
   Widget Function(int tab) tabBuilder = staticTab,
   ScrollBehavior? scrollBehavior,
+  ({double scale, double offset}) Function(double, double)? pullGeometry,
 }) async {
   final controller = TabOverviewController<int>(initialTabs: [0, 1, 2, 3]);
   await tester.pumpWidget(
@@ -44,6 +45,7 @@ Future<TabOverviewController<int>> pumpExpanded(
       home: TabOverview<int>.builder(
         controller: controller,
         pullToCollapse: pullToCollapse,
+        pullGeometry: pullGeometry,
         thumbnailDecoration: thumbnailDecoration,
         scrollBehavior: scrollBehavior,
         tabBuilder: (context, tab) => tabBuilder(tab),
@@ -150,6 +152,26 @@ void expectExpandedAtFullSize(
 }
 
 void main() {
+  testWidgets(
+    'neighboring thumbnails keep zooming after a composer pull commits',
+    (tester) async {
+      final tabs = await pumpExpanded(
+        tester,
+        pullGeometry: (drag, height) =>
+            (scale: height / (height + drag.abs()), offset: 0),
+      );
+      tabs.setPageLift(150);
+      await tester.pump();
+      final held = gridScale(tester);
+      expect(held, closeTo(.92, .001));
+      tabs.collapse();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(gridScale(tester), inExclusiveRange(held, 1));
+      await tester.pumpAndSettle();
+      expect(gridScale(tester), 1);
+    },
+  );
   testWidgets('a lift from another control shrinks and reverses in place', (
     tester,
   ) async {
@@ -159,7 +181,7 @@ void main() {
     const halfway = Rect.fromLTRB(20, -10, 780, 560);
     expect(tester.getRect(page()), rectMoreOrLessEquals(halfway));
     expect(gridOpacity(tester), moreOrLessEquals(.5));
-    expect(gridScale(tester), 1);
+    expect(gridScale(tester), moreOrLessEquals(.95));
     expect(cornerRadii(tester), contains(16));
     await tester.pump(const Duration(seconds: 1));
     expect(tester.getRect(page()), rectMoreOrLessEquals(halfway));
@@ -221,7 +243,7 @@ void main() {
       final rect = tester.getRect(page());
       expect(rect.center, offsetMoreOrLessEquals(Offset(400, 300 - lift)));
       expect(rect.width, closeTo(800 - 80 * progress, .001));
-      expect(gridScale(tester), 1);
+      expect(gridScale(tester), closeTo(.9 + .1 * progress, .001));
     }
     controller.setPageLift(0);
     await tester.pumpAndSettle();

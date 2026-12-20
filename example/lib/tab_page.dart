@@ -15,7 +15,7 @@
 // What the main example looks like: a tab's page, its close button and the
 // buttons under the tabs, apart from the tab switcher, which main.dart builds.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'style/style.dart';
 

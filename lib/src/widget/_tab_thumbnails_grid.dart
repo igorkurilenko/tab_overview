@@ -295,14 +295,26 @@ class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
   // it back as far as the page is pulled, at once: the grid follows the
   // pull, and a collapse let go of carries on from where the pull left it.
   Widget _buildZoom(_TabEntry<T>? entry, Widget items) {
-    final pulled = entry?.pull.value ?? 0;
+    final distance = entry?.pull.value ?? 0;
+    final pulled = _pullProgress(distance);
     final followsPull = controller.expanded && pulled > 0;
     final transition = followsPull
         ? controller.transition
         : _activeFlight?.transition ?? controller.transition;
     final duration = followsPull ? Duration.zero : transition.duration;
+    // Opacity can finish at the commit threshold. Scale follows the actual
+    // shrink instead, leaving the neighbors room to zoom in on release.
+    final geometry = followsPull
+        ? overview.pullGeometry?.call(
+            distance,
+            (TabContentSize.maybeOf(context) ?? MediaQuery.sizeOf(context))
+                .height,
+          )
+        : null;
     return AnimatedScale(
-      scale: (entry?.pageLift ?? 0) > 0 ? 1 : thumbsGridScale(pulled),
+      scale: thumbsGridScale(
+        geometry == null ? pulled : clampDouble(1 - geometry.scale, 0, 1),
+      ),
       duration: duration,
       curve: transition.curve,
       child: AnimatedOpacity(

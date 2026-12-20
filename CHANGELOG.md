@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.0]
+### Added
+- Put a fixed header over the grid or each page with `topBarBuilder`. The page header moves with its page during a pull.
+- Use `thumbnailSurfaceRect` and `pageSurfaceOutset` to zoom the picture inside a custom thumbnail into a page surface, leaving captions outside it.
+- Customize the drag offset and scale with `pullGeometry`. Sibling controls can follow a downward pull and its return through `TabOverviewController.pagePull`.
+- `TabHero.keepTextSize` keeps text at its native size as the layouts crossfade. `TabHero.placeholder` lets a part appear or disappear during a zoom.
+
+### Changed
+- The examples and tests use `material_ui` on Flutter 3.50.3. The lower-bound checks still run on 3.47.7.
+
+### Fixed
+- An interrupted glide snaps the page and its linked controls to the same tab.
+- A collapsing page and its parts start at their displayed positions and sizes, with neighboring thumbnails zooming back into place.
+
 ## [0.7.1]
 ### Changed
 - The default close button now uses `material_ui` instead of Flutter's deprecated `material.dart`. The rest of the overview uses Flutter widgets directly.

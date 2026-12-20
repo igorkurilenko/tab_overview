@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tab_overview/tab_overview.dart';
 
@@ -20,6 +20,7 @@ Future<TabOverviewController<int>> pumpOverview(
   Decoration? thumbnailDecoration,
   Decoration? expandedTabDecoration,
   TabDecorationBuilder<int>? tabDecorationBuilder,
+  Rect Function(Size)? thumbnailSurfaceRect,
 }) async {
   final controller = TabOverviewController<int>(initialTabs: tabs);
   await tester.pumpWidget(
@@ -36,6 +37,11 @@ Future<TabOverviewController<int>> pumpOverview(
             thumbnailDecoration: thumbnailDecoration,
             expandedTabDecoration: expandedTabDecoration,
             tabDecorationBuilder: tabDecorationBuilder,
+            thumbnailSurfaceRect: thumbnailSurfaceRect,
+            pageSurfaceOutset: thumbnailSurfaceRect == null ? 0 : 32,
+            tabThumbnailBuilder: thumbnailSurfaceRect == null
+                ? null
+                : (context, tab) => const SizedBox.expand(),
             removeTabButtonBuilder: (context, tab) => const SizedBox.shrink(),
             tabBuilder: (context, tab) => page,
           ),
@@ -76,6 +82,64 @@ Future<void> withBlurredShadows(Future<void> Function() body) async {
 }
 
 void main() {
+  testWidgets('the oversized painted page lands on the picture square', (
+    tester,
+  ) async {
+    const shape = ShapeDecoration(
+      color: _blue,
+      shape: RoundedSuperellipseBorder(
+        borderRadius: BorderRadius.all(Radius.circular(28)),
+      ),
+    );
+    final controller = await pumpOverview(
+      tester,
+      page: const SizedBox.expand(),
+      thumbnailDecoration: shape,
+      expandedTabDecoration: shape,
+      tabDecorationBuilder: TabDecorations.flat(),
+      thumbnailSurfaceRect: (cell) =>
+          Rect.fromLTWH((cell.width - 64) / 2, 12, 64, 64),
+    );
+    Future<Rect> painted() async => (await ScreenPixels.capture(
+      tester,
+      _screen,
+    )).where(_isColor(_blue)).bounds!;
+    final target = await painted();
+    // A fractional cell edge has one antialiased pixel.
+    expect(target.width, closeTo(64, 1));
+    expect(target.height, 64);
+    expect(target.top, 12);
+    controller.expand(0);
+    await tester.pumpAndSettle();
+    expect(await painted(), const Rect.fromLTWH(0, 0, 800, 600));
+    final panel = find.byWidgetPredicate(
+      (w) => w is Container && w.decoration == shape,
+    );
+    expect(
+      tester.getRect(panel.last),
+      rectMoreOrLessEquals(const Rect.fromLTWH(-32, -32, 864, 664)),
+    );
+    final gesture = await tester.startGesture(const Offset(400, 200));
+    await gesture.moveBy(const Offset(0, 22));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, 70));
+    await tester.pump();
+    final held = await painted();
+    expect(held.top, greaterThan(0));
+    final pixels = await ScreenPixels.capture(tester, _screen);
+    expect(pixels.at(held.left.toInt(), held.top.toInt()), (255, 255, 255));
+    expect(pixels.at(held.center.dx.toInt(), held.top.toInt()), (0, 0, 255));
+    await gesture.up();
+    await tester.pump();
+    expect(await painted(), held);
+    await tester.pump();
+    expect(await painted(), held);
+    await tester.pump(const Duration(milliseconds: 64));
+    expect((await painted()).width, inExclusiveRange(target.width, held.width));
+    await tester.pumpAndSettle();
+    expect(await painted(), target);
+  });
+
   testWidgets('what the builder returns decorates each tab, at rest and as '
       'it zooms', (tester) async {
     const red = Color(0xFFFF0000);

@@ -53,7 +53,22 @@ part of '../tab_overview.dart';
 class TabHero extends StatelessWidget {
   /// Creates a part of a tab that flies by [tag] between the tab's thumbnail
   /// and its page.
-  const TabHero({super.key, required this.tag, required this.child});
+  const TabHero({
+    super.key,
+    required this.tag,
+    required this.child,
+    this.keepTextSize = false,
+  });
+
+  /// An invisible endpoint for a control present on only one side. Its
+  /// counterpart moves and fades for the full duration of the tab flight.
+  TabHero.placeholder({super.key, required this.tag, required Size size})
+    : keepTextSize = false,
+      child = _TabPartPlaceholder(size);
+
+  /// Crossfade two layouts of the same text at one leading edge, without
+  /// stretching the glyphs to fill the interpolated rectangle.
+  final bool keepTextSize;
 
   /// What the part flies by: the same on the tab's thumbnail and on its page,
   /// and unique among the tab's parts.
@@ -67,8 +82,15 @@ class TabHero extends StatelessWidget {
     if (_InTabShuttle.maybeOf(context) case final entry?) {
       return _HiddenWhileFlying(entry: entry, tag: tag, child: child);
     }
-    return _TabPlace.maybeOf(context)?.buildPart(tag, child) ?? child;
+    return _TabPlace.maybeOf(context)?.buildPart(this) ?? child;
   }
+}
+
+class _TabPartPlaceholder extends StatelessWidget {
+  const _TabPartPlaceholder(this.size);
+  final Size size;
+  @override
+  Widget build(BuildContext context) => SizedBox.fromSize(size: size);
 }
 
 /// Where a tab's [TabHero]s are, on which side of the tab, which builds each
@@ -83,7 +105,7 @@ class _TabPlace extends InheritedWidget {
 
   final Object entry;
   final _TabSide side;
-  final Widget Function(Object tag, Widget child) buildPart;
+  final Widget Function(TabHero part) buildPart;
 
   static _TabPlace? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_TabPlace>();
@@ -191,9 +213,14 @@ class _RenderHiddenWhileFlying extends RenderProxyBox {
 /// Tells [onLayout] the size its child is laid out at, unless it's empty,
 /// as a stand-in's is.
 class _LaidOutSize extends SingleChildRenderObjectWidget {
-  const _LaidOutSize({required this.onLayout, super.child});
+  const _LaidOutSize({
+    required this.onLayout,
+    this.keepTextSize = false,
+    super.child,
+  });
 
   final ValueSetter<Size> onLayout;
+  final bool keepTextSize;
 
   @override
   _RenderLaidOutSize createRenderObject(BuildContext context) =>
@@ -250,17 +277,65 @@ Widget _buildPartShuttle({
   builder: (context, constraints) {
     final fromSize = destination.sourceSizes?[tag];
     final toSize = destination.partSizes[tag];
-    final copy = _ofAShape(fromSize, toSize);
+    final nativeText = to.keepTextSize;
+    final copy = !nativeText && _ofAShape(fromSize, toSize);
     Widget fit(_LaidOutSize part, Size? size) => _laidOutAt(
       size,
       part.child!,
-      copy ? BoxFit.fill : _fitIn(constraints.maxWidth, size),
+      nativeText
+          ? BoxFit.none
+          : copy
+          ? BoxFit.fill
+          : _fitIn(constraints.maxWidth, size),
     );
     // On diversion hero_here gives us the previous shuttle instead of a
     // measured endpoint. Its blend fills the flight's current tight rect.
     final live = from is _LaidOutSize;
     final arriving = fit(to, toSize);
     final leaving = live ? fit(from, fromSize) : from;
+    if (to.child is _TabPartPlaceholder) {
+      return FadeTransition(
+        opacity: _Eased(animation, Curves.linear, fadesOut: true),
+        child: leaving,
+      );
+    }
+    if (live && from.child is _TabPartPlaceholder) {
+      return FadeTransition(
+        opacity: _Eased(animation, Curves.linear),
+        child: arriving,
+      );
+    }
+    if (nativeText) {
+      // Both paragraphs keep their endpoint line breaks and share the same
+      // origin. A pulled page starts at its actual painted scale.
+      final blend = Stack(
+        fit: StackFit.expand,
+        clipBehavior: Clip.none,
+        children: [
+          FadeTransition(
+            opacity: _Eased(animation, _kPartLeaves),
+            child: arriving,
+          ),
+          FadeTransition(
+            opacity: _Eased(animation, _kPartLeaves, fadesOut: true),
+            child: leaving,
+          ),
+        ],
+      );
+      return destination.sourceScale == 1
+          ? blend
+          : Transform.scale(
+              alignment: AlignmentDirectional.topStart.resolve(
+                Directionality.of(context),
+              ),
+              scale: lerpDouble(
+                destination.sourceScale,
+                1,
+                clampDouble(animation.value, 0, 1),
+              ),
+              child: blend,
+            );
+    }
     return Stack(
       fit: StackFit.expand,
       children: [

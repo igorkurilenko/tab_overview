@@ -154,7 +154,7 @@ class _TabEntry<T> extends ChangeNotifier {
     animation.addStatusListener(handleStatus);
   }
 
-  /// How far the tab's page is pulled toward collapsing it, from 0 to 1.
+  /// Signed logical pixels of pull: down from the page, up from a sibling.
   ///
   /// Kept here rather than by the page, as a flight may build its shuttle
   /// from the page's hero after the page is gone.
@@ -180,6 +180,7 @@ class _TabEntry<T> extends ChangeNotifier {
     final source = _heroVisits.remove(side);
     // A diversion starts at the shuttle's own (already scaled) rect.
     source?.sourcePull = 0;
+    source?.sourceScale = 1;
     visit(side.other).sourceSizes = source?.partSizes;
   }
 

@@ -155,6 +155,7 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
 
   void _setActiveTab(T? value) {
     if (_activeTab == value) return;
+    _pagePull.parent = kAlwaysDismissedAnimation;
 
     final hadSelection = _activeTab != null;
     if (value == null) setPageLift(0);
@@ -215,6 +216,7 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
   void _resetPageProgress() {
     final index = expanded && _pages != null ? activeIndex : null;
     if (index == null || index < 0) {
+      _pagePull.parent = kAlwaysDismissedAnimation;
       _pageProgress.value = null;
     } else {
       _reportPage(index);
@@ -419,6 +421,12 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
       grid.animateTo(offset, duration: asked.duration, curve: asked.curve);
     }
   }
+
+  final _pagePull = ProxyAnimation(kAlwaysDismissedAnimation);
+
+  /// Downward displacement of the page during an interactive pull and its
+  /// return. Sibling controls can follow the same pointer and return curve.
+  Animation<double> get pagePull => _pagePull;
 
   /// Lifts the settled page up by [distance] logical pixels from a sibling
   /// control. The page shrinks about its center to 90% over the first 50

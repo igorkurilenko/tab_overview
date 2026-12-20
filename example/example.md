@@ -31,7 +31,7 @@ Three steps, all in one `build` method:
 import 'dart:math';
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:tab_overview/tab_overview.dart';
 
 import 'style/style.dart';

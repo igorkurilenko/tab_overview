@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tab_overview/tab_overview.dart';
@@ -117,6 +117,24 @@ void expectSoftLanding(List<double> samples, double target) {
 }
 
 void main() {
+  testWidgets('an interrupted glide still snaps the linked editor to a page', (
+    tester,
+  ) async {
+    final controller = expanded([0, 1, 2]);
+    await tester.pumpWidget(app(controller, allowPageSwipes: false));
+    await tester.fling(bar, const Offset(-250, 0), 1200);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 64));
+    final pager = tester.widget<PageView>(pages).controller!;
+    final interrupted = pager.page!;
+    expect(interrupted, isNot(interrupted.roundToDouble()));
+    (pager.position as ScrollPositionWithSingleContext).goIdle();
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(pager.page, interrupted.roundToDouble());
+    expect(controller.pageProgress.value!.isScrolling, isFalse);
+    expect(controller.pageProgress.value!.settledTab, interrupted.round());
+  });
   for (final direction in TextDirection.values) {
     testWidgets('two short flicks before halfway build speed in $direction', (
       tester,

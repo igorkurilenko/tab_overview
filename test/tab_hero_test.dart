@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tab_overview/tab_overview.dart';
 
@@ -30,6 +30,8 @@ Future<TabOverviewController<int>> pumpOverview(
   List<int> tabs = const [0],
   bool Function(Object tag)? flies,
   Color pageTitle = _pageTitle,
+  bool globalTitle = false,
+  bool placeholder = false,
 }) async {
   final controller = TabOverviewController<int>(initialTabs: tabs);
   await tester.pumpWidget(
@@ -41,26 +43,44 @@ Future<TabOverviewController<int>> pumpOverview(
         home: TabOverview<int>.builder(
           controller: controller,
           flies: flies,
+          topBarBuilder: !globalTitle
+              ? null
+              : (_, tab) => tab == null
+                    ? const SizedBox.shrink()
+                    : Align(
+                        alignment: Alignment.topRight,
+                        heightFactor: 1,
+                        child: TabHero(
+                          tag: 'title',
+                          child: _box(pageTitle, _pageTitleRect.size),
+                        ),
+                      ),
           tabThumbnailBuilder: (context, tab) => Align(
             alignment: Alignment.topLeft,
             child: Padding(
               padding: const EdgeInsets.all(10),
-              child: TabHero(
-                tag: 'title',
-                child: _box(_thumbnailTitle, _thumbnailTitleRect.size),
-              ),
+              child: placeholder
+                  ? TabHero.placeholder(
+                      tag: 'title',
+                      size: _thumbnailTitleRect.size,
+                    )
+                  : TabHero(
+                      tag: 'title',
+                      child: _box(_thumbnailTitle, _thumbnailTitleRect.size),
+                    ),
             ),
           ),
           tabBuilder: (context, tab) => Stack(
             children: [
-              Positioned(
-                right: 40,
-                bottom: 40,
-                child: TabHero(
-                  tag: 'title',
-                  child: _box(pageTitle, _pageTitleRect.size),
+              if (!globalTitle)
+                Positioned(
+                  right: 40,
+                  bottom: 40,
+                  child: TabHero(
+                    tag: 'title',
+                    child: _box(pageTitle, _pageTitleRect.size),
+                  ),
                 ),
-              ),
               Positioned(
                 left: 40,
                 top: 40,
@@ -123,6 +143,70 @@ Future<void> expectTitleFlies(
 }
 
 void main() {
+  testWidgets(
+    'a page control starts fading on takeoff and fades back to its placeholder',
+    (tester) async {
+      final tabs = await pumpOverview(
+        tester,
+        globalTitle: true,
+        placeholder: true,
+      );
+      Future<int> blueInk() async {
+        final screen = await ScreenPixels.capture(tester, _screen);
+        final blue = screen.where((r, g, b) => b > r + 1 && b > g + 1);
+        final point = blue.bounds?.center;
+        if (point == null) return 0;
+        final (r, _, b) = screen.at(point.dx.floor(), point.dy.floor());
+        return b - r;
+      }
+
+      expect(await blueInk(), 0);
+      tabs.expand(0);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(await blueInk(), inExclusiveRange(0, 255));
+      await tester.pumpAndSettle();
+      expect(await blueInk(), 255);
+      tabs.collapse();
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(await blueInk(), inExclusiveRange(0, 255));
+      await tester.pumpAndSettle();
+      expect(await blueInk(), 0);
+    },
+  );
+  testWidgets('the thumbnail flies back from the pulled header position', (
+    tester,
+  ) async {
+    final tabs = await pumpOverview(tester, globalTitle: true);
+    const header = Rect.fromLTWH(680, 0, 120, 60);
+    tabs.expand(0);
+    await expectTitleFlies(tester, tabs, from: _thumbnailTitleRect, to: header);
+    await tester.pumpAndSettle();
+    tabs.setPageLift(40);
+    await tester.pump();
+    Future<Rect> painted() async {
+      final part = (await ScreenPixels.capture(
+        tester,
+        _screen,
+      )).where(_isTitle);
+      final rect = part.bounds!;
+      expect(part.count, greaterThan(rect.width * rect.height * .9));
+      return rect;
+    }
+
+    final held = await painted();
+    expect(held.width, closeTo(header.width * .92, 1));
+    expect(held.bottom, closeTo(300 * .08 - 40 + header.height * .92, 1));
+    tabs.collapse();
+    await tester.pump();
+    expect(await painted(), held);
+    final frames = await pumpFlight(tester, tabs, painted);
+    expect(frames.any((rect) => rect.left > 200 && rect.right < 600), isTrue);
+    expect(await painted(), _thumbnailTitleRect);
+  });
   testWidgets('a pulled part takes off at its painted size and diverts once', (
     tester,
   ) async {
