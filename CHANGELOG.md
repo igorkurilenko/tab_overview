@@ -2,7 +2,7 @@
 
 ## Unreleased
 ### Added
-- `thumbnailsGridOverlay` holds controls above the scrolling cells, inside the grid's zoom and fade.
+- `layoutBuilder` wraps the scrollable thumbnail grid in a layout that shares its zoom and fade.
 
 ### Fixed
 - The grid no longer takes focus or exposes accessibility actions behind an expanded page or during a flight.

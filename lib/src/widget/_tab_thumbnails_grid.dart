@@ -278,6 +278,7 @@ class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
   }
 
   Widget _buildThumbs() {
+    final grid = _items ??= _buildItems();
     return ScrollConfiguration(
       behavior: overview.scrollBehavior ?? ScrollConfiguration.of(context),
       // A swipe changes the active tab, whose page may be pulled.
@@ -292,14 +293,7 @@ class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
             child: items,
           );
         },
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            _items ??= _buildItems(),
-            if (overview.thumbnailsGridOverlay case final overlay?)
-              Positioned.fill(child: overlay),
-          ],
-        ),
+        child: overview.layoutBuilder?.call(context, grid) ?? grid,
       ),
     );
   }

@@ -175,7 +175,7 @@ class Tab {
 
 - **TabOverviewController**: Manages the active tab, mode switching, and tab list. It's a `ChangeNotifier`, so a `ListenableBuilder` can rebuild with it.
 - **Active tab**: The tab the expanded view shows, and that `toggleMode` expands: the last one expanded, swiped to in the expanded view, or set with `activeTab`, wherever its thumbnail is scrolled in the overview.
-- **TabOverview.builder**: Creates a `TabOverview` with customizable `tabBuilder` for expanded views and `tabThumbnailBuilder` for the thumbnail grid.
+- **TabOverview.builder**: `tabBuilder` builds a page, `tabThumbnailBuilder` customizes its thumbnail, and `layoutBuilder` wraps the whole grid.
 - **isTabRemovable & isTabReorderable**: Tell which tabs the user may close or move. Every tab may, by default.
 - **dragGestureRecognizerFactory & heldThumbnailBuilder**: How a thumbnail is picked up to move it, a long press by default, and how it looks while it's held, scaled up and faded a little by default. A recognizer of your own can pick it up sooner, or only by a part of it, such as an avatar, and a builder of your own gets the animation of it being picked up and let go.
 - **Expanded and Thumbnail Views**: Customize how each tab appears in both overview and expanded modes.
@@ -300,7 +300,21 @@ The `TabOverview` widget automatically adjusts the grid layout for thumbnails ba
 
 You can also override this default layout by providing a custom `thumbnailsGridDelegate` to control the grid configuration manually.
 
-Use `thumbnailsGridOverlay` for controls fixed to the grid's viewport. For example, wrap a button in `Align(alignment: Alignment.bottomRight, child: ...)`. It stays put as the thumbnails scroll, but zooms and fades with them when a page opens, closes or is pulled.
+Use `layoutBuilder` to wrap the live thumbnail grid. Include `grid` once. The
+whole layout zooms and fades with the thumbnails when a tab opens, closes
+or is pulled. The bars stay put while the cells scroll.
+
+```dart
+TabOverview<Document>.builder(
+  controller: tabs,
+  tabBuilder: (_, document) => DocumentPage(document),
+  layoutBuilder: (context, grid) => Scaffold(
+    appBar: AppBar(title: const Text('Documents')),
+    body: grid,
+    bottomNavigationBar: const DocumentActions(),
+  ),
+)
+```
 
 Use `trailingThumbnailCount` and `trailingThumbnailBuilder` for extra cells after the tabs, starting in any free space in the last row. They share the grid's scrolling and padding, even with no tabs. The builder's index starts at zero among the extra cells. These widgets handle their own taps and have no page, close button or reorder gesture.
 

@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tab_overview/tab_overview.dart';
 
 void main() {
-  testWidgets('the fixed overlay zooms with the grid and waits for landing', (
+  testWidgets('layoutBuilder wraps the grid inside its zoom and input gates', (
     tester,
   ) async {
     final controller = TabOverviewController<int>(
@@ -17,12 +17,17 @@ void main() {
         home: TabOverview<int>.builder(
           controller: controller,
           tabBuilder: (_, tab) => Center(child: Text('T$tab')),
-          thumbnailsGridOverlay: Align(
-            alignment: Alignment.bottomRight,
-            child: TextButton(
-              focusNode: focus,
-              onPressed: () => taps++,
-              child: const Text('New tab'),
+          layoutBuilder: (context, grid) => Scaffold(
+            extendBody: true,
+            body: grid,
+            bottomNavigationBar: Align(
+              heightFactor: 1,
+              alignment: Alignment.bottomRight,
+              child: TextButton(
+                focusNode: focus,
+                onPressed: () => taps++,
+                child: const Text('New tab'),
+              ),
             ),
           ),
         ),
@@ -33,6 +38,11 @@ void main() {
     final element = tester.element(button);
     final corner = tester.getBottomRight(find.byType(TextButton));
     final grid = find.byType(GridView);
+    final gridElement = tester.element(grid);
+    expect(
+      find.descendant(of: find.byType(Scaffold), matching: grid),
+      findsOneWidget,
+    );
     final first = tester.getCenter(find.text('T0'));
     await tester.timedDrag(
       grid,
@@ -45,6 +55,7 @@ void main() {
 
     void check({required bool active}) {
       expect(tester.element(button), same(element));
+      expect(tester.element(grid), same(gridElement));
       expect(
         tester.getBottomRight(find.byType(TextButton)),
         offsetMoreOrLessEquals(tester.getBottomRight(grid)),
