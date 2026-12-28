@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.9.0]
 ### Added
 - `layoutBuilder` wraps the scrollable thumbnail grid in a layout that shares its zoom and fade.
 
