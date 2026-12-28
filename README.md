@@ -300,6 +300,8 @@ The `TabOverview` widget automatically adjusts the grid layout for thumbnails ba
 
 You can also override this default layout by providing a custom `thumbnailsGridDelegate` to control the grid configuration manually.
 
+Use `thumbnailsGridOverlay` for controls fixed to the grid's viewport. For example, wrap a button in `Align(alignment: Alignment.bottomRight, child: ...)`. It stays put as the thumbnails scroll, but zooms and fades with them when a page opens, closes or is pulled.
+
 Use `trailingThumbnailCount` and `trailingThumbnailBuilder` for extra cells after the tabs, starting in any free space in the last row. They share the grid's scrolling and padding, even with no tabs. The builder's index starts at zero among the extra cells. These widgets handle their own taps and have no page, close button or reorder gesture.
 
 ```dart

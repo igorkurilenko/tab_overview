@@ -254,10 +254,17 @@ class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
       children: [
         ListenableBuilder(
           listenable: controller._flights.changed,
-          builder: (context, thumbs) => IgnorePointer(
-            ignoring: controller.isTransitioning,
-            child: thumbs,
-          ),
+          builder: (context, thumbs) {
+            // A pull can expose the grid before it owns input again.
+            final inactive = controller.expanded || controller.isTransitioning;
+            return ExcludeFocus(
+              excluding: inactive,
+              child: ExcludeSemantics(
+                excluding: inactive,
+                child: IgnorePointer(ignoring: inactive, child: thumbs),
+              ),
+            );
+          },
           child: _buildThumbs(),
         ),
         // Needed to support hero transition
@@ -285,7 +292,14 @@ class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
             child: items,
           );
         },
-        child: _items ??= _buildItems(),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            _items ??= _buildItems(),
+            if (overview.thumbnailsGridOverlay case final overlay?)
+              Positioned.fill(child: overlay),
+          ],
+        ),
       ),
     );
   }

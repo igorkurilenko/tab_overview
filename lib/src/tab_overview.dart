@@ -167,6 +167,14 @@ class TabOverview<T> extends StatefulWidget {
   /// as a [GridView] does.
   final EdgeInsets? thumbnailsGridPadding;
 
+  /// Fills the grid's viewport above the scrolling thumbnails. Use [Align]
+  /// to place a control at an edge, clear of the cells.
+  ///
+  /// Stays mounted and scales and fades with the grid behind an expanded
+  /// page, including while the page is pulled. Like the thumbnails, it is
+  /// interactive only on the settled grid.
+  final Widget? thumbnailsGridOverlay;
+
   /// How the grid lays out its thumbnails: how many columns, how far apart,
   /// and in what shape.
   ///
@@ -372,6 +380,7 @@ class TabOverview<T> extends StatefulWidget {
     this.trailingPageBuilder,
     this.removeTabButtonBuilder,
     this.thumbnailsGridPadding,
+    this.thumbnailsGridOverlay,
     this.thumbnailsGridDelegate,
     this.topBarBuilder,
     this.tabThumbnailBuilder,

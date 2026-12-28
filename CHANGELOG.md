@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+### Added
+- `thumbnailsGridOverlay` holds controls above the scrolling cells, inside the grid's zoom and fade.
+
+### Fixed
+- The grid no longer takes focus or exposes accessibility actions behind an expanded page or during a flight.
+
 ## [0.8.0]
 ### Added
 - Put a fixed header over the grid or each page with `topBarBuilder`. The page header moves with its page during a pull.
