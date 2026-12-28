@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0]
+### Added
+- `layoutBuilder` wraps the scrollable thumbnail grid in a layout that shares its zoom and fade.
+
+### Fixed
+- The grid no longer takes focus or exposes accessibility actions behind an expanded page or during a flight.
+
 ## [0.8.0]
 ### Added
 - Put a fixed header over the grid or each page with `topBarBuilder`. The page header moves with its page during a pull.

@@ -167,6 +167,14 @@ class TabOverview<T> extends StatefulWidget {
   /// as a [GridView] does.
   final EdgeInsets? thumbnailsGridPadding;
 
+  /// Wraps the scrollable thumbnail grid, for example in a `Scaffold` with
+  /// its own navigation. Include `grid` exactly once as a child.
+  ///
+  /// The result scales and fades as one with the thumbnails, including
+  /// during a pull. It stays mounted behind an expanded tab and is only
+  /// interactive on the settled grid. Defaults to the grid itself.
+  final Widget Function(BuildContext context, Widget grid)? layoutBuilder;
+
   /// How the grid lays out its thumbnails: how many columns, how far apart,
   /// and in what shape.
   ///
@@ -366,6 +374,7 @@ class TabOverview<T> extends StatefulWidget {
     super.key,
     required this.controller,
     required this.tabBuilder,
+    this.layoutBuilder,
     this.flies,
     this.allowPageSwipes = true,
     this.onTrailingSwipe,
