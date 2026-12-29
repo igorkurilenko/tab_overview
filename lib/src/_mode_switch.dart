@@ -215,6 +215,7 @@ class _ModeSwitch<T> {
   // Switches the overview to the grid or to the pages, and tells of it.
   void _switchTo(_Phase<T> phase) {
     _phase = phase;
+    _controller._flights.updatePageShown();
     _controller._resetPageProgress();
     _controller._notifyModeChanged(mode);
   }

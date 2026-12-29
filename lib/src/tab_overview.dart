@@ -111,6 +111,7 @@ class TabOverview<T> extends StatefulWidget {
 
   /// A header above the grid (null selection) or a tab's content. It does
   /// not scroll with the content, but travels with the tab during a pull.
+  /// With [gridForegroundBuilder], this builds only the tabs' headers.
   final Widget Function(BuildContext, T?)? topBarBuilder;
 
   Widget _pageContent(BuildContext context, T tab) {
@@ -174,6 +175,19 @@ class TabOverview<T> extends StatefulWidget {
   /// during a pull. It stays mounted behind an expanded tab and is only
   /// interactive on the settled grid. Defaults to the grid itself.
   final Widget Function(BuildContext context, Widget grid)? layoutBuilder;
+
+  /// Optional controls over the whole grid, above zooming thumbnails and
+  /// their independently flying [TabHero]s. For example, return a [Stack]
+  /// with bars positioned at its top and bottom. Leave the space between
+  /// controls open to hit tests on the grid.
+  ///
+  /// Like [layoutBuilder], the foreground stays mounted, scales and fades
+  /// with the grid, and accepts input only on the settled grid. It also
+  /// fades away as the page appears, staying hidden during a page pull.
+  ///
+  /// This replaces the grid call to [topBarBuilder]. By default that
+  /// builder still gets a null selection for a fixed header below flights.
+  final WidgetBuilder? gridForegroundBuilder;
 
   /// How the grid lays out its thumbnails: how many columns, how far apart,
   /// and in what shape.
@@ -375,6 +389,7 @@ class TabOverview<T> extends StatefulWidget {
     required this.controller,
     required this.tabBuilder,
     this.layoutBuilder,
+    this.gridForegroundBuilder,
     this.flies,
     this.allowPageSwipes = true,
     this.onTrailingSwipe,
@@ -538,7 +553,20 @@ class _TabOverviewState<T> extends State<TabOverview<T>> with _TabHeroes<T> {
     layoutBuilder: (child, sky) => LayoutBuilder(
       builder: (context, constraints) => TabContentSize(
         size: constraints.biggest,
-        child: Stack(children: [child, sky]),
+        child: Stack(
+          children: [
+            child,
+            sky,
+            if (widget.gridForegroundBuilder case final foreground?)
+              Positioned.fill(
+                child: _GridLayer<T>(
+                  overview: widget,
+                  foreground: true,
+                  child: Builder(builder: foreground),
+                ),
+              ),
+          ],
+        ),
       ),
     ),
     child: Stack(
@@ -554,7 +582,9 @@ class _TabOverviewState<T> extends State<TabOverview<T>> with _TabHeroes<T> {
           ),
         ),
         if (expanded) _ExpandedTab<T>(key: _expandedTabKey, overview: widget),
-        if (!expanded && widget.topBarBuilder != null)
+        if (!expanded &&
+            widget.gridForegroundBuilder == null &&
+            widget.topBarBuilder != null)
           Positioned(
             top: 0,
             left: 0,

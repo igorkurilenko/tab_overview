@@ -45,7 +45,7 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
   // attach themselves, and a newer overview's take over from an older one's.
   _ThumbnailsView<T>? _thumbnails;
   _PagesView? _pages;
-  final _pageProgress = _PageProgressNotifier<T>();
+  final _pageProgress = _FrameValue<TabPageProgress<T>?>(null);
 
   /// Follows the expanded pages, including a swipe from a
   /// [TabPageDragSurface] and a call to [scrollToTab]. Null on the grid,
@@ -59,6 +59,15 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
 
   // The tabs' flights between their thumbnails and their pages.
   late final _flights = _TabFlights<T>(this);
+
+  /// How far the zoom shows a page, from 0 on the grid to 1 on the pages.
+  /// Follows the actual flight, including reversals, clamped at either end.
+  /// A pulled page still shows all of itself until it starts collapsing.
+  /// When two tabs fly at once this follows the more exposed page.
+  ///
+  /// Like [pageProgress], this listenable belongs to the controller and
+  /// defers notifications during build, layout or paint until after the frame.
+  ValueListenable<double> get pageShown => _flights.pageShown;
 
   /// How a tab expands to its page and collapses to its thumbnail, unless a
   /// call to [expand], [expandAt], [collapse] or [toggleMode] says otherwise:
@@ -160,6 +169,7 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
     final hadSelection = _activeTab != null;
     if (value == null) setPageLift(0);
     _activeTab = value;
+    _flights.updatePageShown();
     if (!hadSelection || value == null) _resetPageProgress();
     // Each thumbnail listens, and rebuilds if its tab expanded or stopped
     // being expanded.
@@ -465,7 +475,7 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
     _activeTab = null;
     _modeSwitch.dispose();
 
-    _flights.clear();
+    _flights.dispose();
 
     _clearListeners();
     super.dispose();

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.10.0]
+### Added
+- `gridForegroundBuilder` puts grid controls above zooming thumbnails and their `TabHero`s. The controls fade out as the page appears.
+- `TabOverviewController.pageShown` lets sibling controls follow the zoom from grid to page, even when it reverses.
+
 ## [0.9.0]
 ### Added
 - `layoutBuilder` wraps the scrollable thumbnail grid in a layout that shares its zoom and fade.

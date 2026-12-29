@@ -14,6 +14,109 @@
 
 part of '../tab_overview.dart';
 
+/// The same zoom and input gate on either side of the switcher's sky.
+class _GridLayer<T> extends StatelessWidget {
+  const _GridLayer({
+    required this.overview,
+    required this.child,
+    this.foreground = false,
+  });
+
+  final TabOverview<T> overview;
+  final Widget child;
+  final bool foreground;
+
+  TabOverviewController<T> get controller => overview.controller;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: controller._flights.changed,
+    builder: (context, layer) {
+      // A pull can expose the grid before it owns input again.
+      final inactive = controller.expanded || controller.isTransitioning;
+      return ExcludeFocus(
+        excluding: inactive,
+        child: ExcludeSemantics(
+          excluding: inactive,
+          child: IgnorePointer(
+            ignoring: inactive,
+            child: foreground
+                ? FadeTransition(
+                    opacity: _Eased(
+                      Animation<double>.fromValueListenable(
+                        controller.pageShown,
+                      ),
+                      _kPageFadeIn,
+                      fadesOut: true,
+                    ),
+                    child: layer,
+                  )
+                : layer,
+          ),
+        ),
+      );
+    },
+    child: ScrollConfiguration(
+      behavior: overview.scrollBehavior ?? ScrollConfiguration.of(context),
+      // A swipe changes the active tab, whose page may be pulled.
+      child: ListenableBuilder(
+        listenable: controller,
+        builder: (context, items) {
+          final tab = controller.activeTab;
+          final entry = tab == null ? null : controller._model.entryOf(tab);
+          return ListenableBuilder(
+            listenable: entry?.pull ?? kAlwaysDismissedAnimation,
+            builder: (context, items) => _buildZoom(context, entry, items!),
+            child: items,
+          );
+        },
+        child: child,
+      ),
+    ),
+  );
+
+  // A pull brings the grid back at once; a collapse carries on from there.
+  Widget _buildZoom(BuildContext context, _TabEntry<T>? entry, Widget items) {
+    final distance = entry?.pull.value ?? 0;
+    final pulled = _pullProgress(distance);
+    final followsPull = controller.expanded && pulled > 0;
+    final transition = followsPull
+        ? controller.transition
+        : controller._flights.of(controller.activeTab)?.transition ??
+              controller.transition;
+    final duration = followsPull ? Duration.zero : transition.duration;
+    // Opacity can finish at the commit threshold. Scale follows the actual
+    // shrink instead, leaving the neighbors room to zoom in on release.
+    final geometry = followsPull
+        ? overview.pullGeometry?.call(
+            distance,
+            (TabContentSize.maybeOf(context) ?? MediaQuery.sizeOf(context))
+                .height,
+          )
+        : null;
+    final shrink = geometry == null
+        ? pulled
+        : clampDouble(1 - geometry.scale, 0, 1);
+    return AnimatedScale(
+      scale: controller.expanded
+          ? lerpDouble(_kThumbsGridScaleWhenExpanded, 1, shrink)!
+          : 1,
+      duration: duration,
+      curve: transition.curve,
+      child: AnimatedOpacity(
+        opacity: controller.expanded
+            ? lerpDouble(_kThumbsGridOpacityWhenExpanded, 1, pulled)!
+            : 1,
+        duration: duration,
+        curve: controller.expanded
+            ? Curves.fastOutSlowIn.flipped
+            : Curves.fastOutSlowIn,
+        child: items,
+      ),
+    );
+  }
+}
+
 class _TabThumbnailsGrid<T> extends StatefulWidget {
   final TabOverview<T> overview;
 
@@ -73,19 +176,6 @@ class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
   TabOverviewController<T> get controller => overview.controller;
 
   AnimatedReorderableState? get thumbsGridState => thumbsGridKey.currentState;
-
-  // The grid's scale and opacity, zoomed out and hidden behind the pages,
-  // and as far back in as the expanded tab's page is [pulled] to collapse.
-  double thumbsGridScale(double pulled) => controller.expanded
-      ? lerpDouble(_kThumbsGridScaleWhenExpanded, 1, pulled)!
-      : 1.0;
-
-  double thumbsGridOpacity(double pulled) => controller.expanded
-      ? lerpDouble(_kThumbsGridOpacityWhenExpanded, 1, pulled)!
-      : 1.0;
-
-  // The active tab's flight, while it flies.
-  TabFlight? get _activeFlight => controller._flights.of(controller.activeTab);
 
   // The scroll offset of the thumb at [index] in the grid as last laid out,
   // up to how far the grid scrolls.
@@ -250,22 +340,12 @@ class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
 
   @override
   Widget build(BuildContext context) {
+    final grid = _items ??= _buildItems();
     return Stack(
       children: [
-        ListenableBuilder(
-          listenable: controller._flights.changed,
-          builder: (context, thumbs) {
-            // A pull can expose the grid before it owns input again.
-            final inactive = controller.expanded || controller.isTransitioning;
-            return ExcludeFocus(
-              excluding: inactive,
-              child: ExcludeSemantics(
-                excluding: inactive,
-                child: IgnorePointer(ignoring: inactive, child: thumbs),
-              ),
-            );
-          },
-          child: _buildThumbs(),
+        _GridLayer<T>(
+          overview: overview,
+          child: overview.layoutBuilder?.call(context, grid) ?? grid,
         ),
         // Needed to support hero transition
         // if the thumb is off-screen and not rendered.
@@ -274,65 +354,6 @@ class _TabThumbnailsGridState<T> extends State<_TabThumbnailsGrid<T>>
           builder: (context, _) => _buildOffScreenThumbs(),
         ),
       ],
-    );
-  }
-
-  Widget _buildThumbs() {
-    final grid = _items ??= _buildItems();
-    return ScrollConfiguration(
-      behavior: overview.scrollBehavior ?? ScrollConfiguration.of(context),
-      // A swipe changes the active tab, whose page may be pulled.
-      child: ListenableBuilder(
-        listenable: controller,
-        builder: (context, items) {
-          final tab = controller.activeTab;
-          final entry = tab == null ? null : model.entryOf(tab);
-          return ListenableBuilder(
-            listenable: entry?.pull ?? kAlwaysDismissedAnimation,
-            builder: (context, items) => _buildZoom(entry, items!),
-            child: items,
-          );
-        },
-        child: overview.layoutBuilder?.call(context, grid) ?? grid,
-      ),
-    );
-  }
-
-  // Zooms the grid out and hides it behind the pages, and back as the
-  // overview switches to the grid. A pull on the expanded tab's page brings
-  // it back as far as the page is pulled, at once: the grid follows the
-  // pull, and a collapse let go of carries on from where the pull left it.
-  Widget _buildZoom(_TabEntry<T>? entry, Widget items) {
-    final distance = entry?.pull.value ?? 0;
-    final pulled = _pullProgress(distance);
-    final followsPull = controller.expanded && pulled > 0;
-    final transition = followsPull
-        ? controller.transition
-        : _activeFlight?.transition ?? controller.transition;
-    final duration = followsPull ? Duration.zero : transition.duration;
-    // Opacity can finish at the commit threshold. Scale follows the actual
-    // shrink instead, leaving the neighbors room to zoom in on release.
-    final geometry = followsPull
-        ? overview.pullGeometry?.call(
-            distance,
-            (TabContentSize.maybeOf(context) ?? MediaQuery.sizeOf(context))
-                .height,
-          )
-        : null;
-    return AnimatedScale(
-      scale: thumbsGridScale(
-        geometry == null ? pulled : clampDouble(1 - geometry.scale, 0, 1),
-      ),
-      duration: duration,
-      curve: transition.curve,
-      child: AnimatedOpacity(
-        opacity: thumbsGridOpacity(pulled),
-        duration: duration,
-        curve: controller.expanded
-            ? Curves.fastOutSlowIn.flipped
-            : Curves.fastOutSlowIn,
-        child: items,
-      ),
     );
   }
 
