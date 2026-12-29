@@ -219,17 +219,49 @@ void main() {
     }
   });
 
+  testWidgets('taking back a switch before a frame never exposes its target', (
+    tester,
+  ) async {
+    final controller = await pumpOverview(tester);
+    addTearDown(controller.dispose);
+    final shown = controller.pageShown;
+    final changes = <double>[];
+    shown.addListener(() => changes.add(shown.value));
+    controller.expand(1);
+    controller.expand(2);
+    controller.collapse();
+    await tester.pumpAndSettle();
+    expect(changes, isEmpty);
+    expect(shown.value, 0);
+
+    controller.expand(1);
+    await tester.pumpAndSettle();
+    expect(changes.last, 1);
+    changes.clear();
+    controller.collapse();
+    controller.expand(1);
+    await tester.pumpAndSettle();
+    expect(changes, isEmpty);
+    expect(shown.value, 1);
+  });
+
   testWidgets('an overview that goes away mid-flight ends the flight', (
     tester,
   ) async {
     final controller = await pumpOverview(tester);
+    addTearDown(controller.dispose);
 
     controller.expand(1);
     await pumpFrames(tester, 5);
+    final shown = controller.pageShown;
+    expect(shown.value, inExclusiveRange(0, 1));
     await tester.pumpWidget(const SizedBox());
 
     expect(tester.takeException(), isNull);
     expectNothingFlying(controller);
+    expect(shown.value, 1);
+    controller.collapse();
+    expect(shown.value, 0);
   });
 
   testWidgets('a turned flight\'s decoration turns from where it is', (

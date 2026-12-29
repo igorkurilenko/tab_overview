@@ -44,11 +44,11 @@ typedef TabPageProgress<T> = ({
   double trailingProgress,
 });
 
-// A resize can start a scroll during layout. Keep the value current for
-// the pager, but let siblings rebuild only after the frame. Never capture
-// a snapshot here: a newer scroll, selection or detach can supersede it.
-class _PageProgressNotifier<T> extends ValueNotifier<TabPageProgress<T>?> {
-  _PageProgressNotifier() : super(null);
+// A resize can start a scroll during layout, or a switch end a flight
+// during build. Keep the value current but let siblings rebuild only after
+// the frame. A newer scroll, selection or detach can supersede it.
+class _FrameValue<T> extends ValueNotifier<T> {
+  _FrameValue(super.value);
 
   bool _pending = false;
 

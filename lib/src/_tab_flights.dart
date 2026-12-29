@@ -38,9 +38,13 @@ class _TabFlights<T> {
   /// while any does.
   final changed = _Notifier();
 
-  void set(_TabEntry<T> entry, TabFlight? flight) {
-    entry.flight = flight;
+  // A request can cancel a flight before the mode changes. Publish the
+  // exposure after the switch, never the old mode without its flight.
+  void _set(_TabEntry<T> entry, TabFlight? flight) {
+    entry.flight?.animation.removeListener(updatePageShown);
+    if (_shown != null) flight?.animation.addListener(updatePageShown);
     final changes = flight == null ? _flying.remove(entry) : _flying.add(entry);
+    entry.flight = flight;
     if (changes) changed.notify();
   }
 
@@ -48,7 +52,7 @@ class _TabFlights<T> {
 
   // Leaves the tab where it is, with no flight, nor a stand-in for one.
   void settle(_TabEntry<T> entry) {
-    set(entry, null);
+    _set(entry, null);
     _controller._model.removeStandIn(entry);
   }
 
@@ -57,12 +61,45 @@ class _TabFlights<T> {
   TabFlight? of(T? tab) =>
       _flying.where((entry) => entry.tab == tab).firstOrNull?.flight;
 
+  // Only follow the flights if a foreground or an outside control asks.
+  // Each flight's proxy stays with it through successive runs.
+  _FrameValue<double>? _shown;
+
+  ValueListenable<double> get pageShown {
+    if (_shown == null) {
+      for (final entry in _flying) {
+        entry.flight!.animation.addListener(updatePageShown);
+      }
+      _shown = _FrameValue(_exposure);
+    }
+    return _shown!;
+  }
+
+  double get _exposure {
+    var activeFlying = false;
+    var shown = 0.0;
+    for (final entry in _flying) {
+      if (entry.tab == _controller.activeTab) activeFlying = true;
+      shown = max(shown, entry.flight!.pageShown);
+    }
+    return _controller.expanded && !activeFlying ? 1 : min(1.0, shown);
+  }
+
+  void updatePageShown() => _shown?.value = _exposure;
+
+  void dispose() {
+    _shown?.dispose();
+    _shown = null;
+    clear();
+  }
+
   // The overview or its controller went away, possibly before hero_here
   // even started the flights whose stand-ins the grid built.
   void clear() {
     for (final entry in _flying.toList()) {
       settle(entry);
     }
+    updatePageShown();
   }
 
   // Asks for the tab to fly where [asked] goes, to its page or its
@@ -72,7 +109,7 @@ class _TabFlights<T> {
     final toPage = asked.toPage;
     final flight = entry.flight;
     if (flight == null) {
-      set(entry, asked);
+      _set(entry, asked);
     } else if (!flight.started && flight.headsToPage == toPage) {
       // Asked back to where it is before the switch, which now won't come,
       // nor a flight for its stand-in.
@@ -148,7 +185,8 @@ class _TabFlights<T> {
     var flight = entry.flight;
     if (flight == null) {
       flight = TabFlight(toPage: toPage, transition: _controller.transition);
-      set(entry, flight);
+      _set(entry, flight);
+      updatePageShown();
     }
     final startedFlight = flight;
     return TabFlightController(
@@ -206,6 +244,7 @@ class _TabFlights<T> {
     final landedOnPage = flight.headsToPage;
     if (flight.toPage == landedOnPage) {
       settle(entry);
+      updatePageShown();
     } else {
       // Asked elsewhere after the switch that sent it. The next switch
       // starts a flight for that, which needs the stand-in, if any.

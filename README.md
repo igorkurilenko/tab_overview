@@ -175,7 +175,7 @@ class Tab {
 
 - **TabOverviewController**: Manages the active tab, mode switching, and tab list. It's a `ChangeNotifier`, so a `ListenableBuilder` can rebuild with it.
 - **Active tab**: The tab the expanded view shows, and that `toggleMode` expands: the last one expanded, swiped to in the expanded view, or set with `activeTab`, wherever its thumbnail is scrolled in the overview.
-- **TabOverview.builder**: `tabBuilder` builds a page, `tabThumbnailBuilder` customizes its thumbnail, and `layoutBuilder` wraps the whole grid.
+- **TabOverview.builder**: `tabBuilder` builds a page and `tabThumbnailBuilder` customizes its thumbnail. `layoutBuilder` wraps the grid and `gridForegroundBuilder` puts controls above flying thumbnails.
 - **isTabRemovable & isTabReorderable**: Tell which tabs the user may close or move. Every tab may, by default.
 - **dragGestureRecognizerFactory & heldThumbnailBuilder**: How a thumbnail is picked up to move it, a long press by default, and how it looks while it's held, scaled up and faded a little by default. A recognizer of your own can pick it up sooner, or only by a part of it, such as an avatar, and a builder of your own gets the animation of it being picked up and let go.
 - **Expanded and Thumbnail Views**: Customize how each tab appears in both overview and expanded modes.
@@ -183,6 +183,8 @@ class Tab {
 ### One editor in a sibling bar
 
 Give `TabPageDragSurface` the overview's controller and wrap just the free area of the bar. A drag there uses the expanded pager's own scroll position, physics and direction. Leave buttons and the text field outside it. Listen to `pageProgress` in the bar so only the bar follows every frame.
+
+To fade the bar in as a thumbnail opens and out as the page closes, listen to `controller.pageShown`. It stays at 1 during a pull until the page starts to collapse. Use `controller.pagePull` to follow the drag and return.
 
 Set `allowPageSwipes: false` on `TabOverview.builder` to let users turn pages only from the bar. This disables direct paging by touch, trackpad and wheel while keeping the page's own controls, scrolling, pull-to-collapse and programmatic navigation available. It defaults to `true`.
 
@@ -261,6 +263,7 @@ Widget workspace(TabOverviewController<Document> tabs, VoidCallback newTab) =>
   - `expand`, `expandAt`, `collapse` and `toggleMode` switch the mode. Each takes an optional `duration` and `curve`, which override the controller's `transition`.
   - `activeTab` is the tab the expanded view shows, and `activeIndex` is its index, or `null`.
   - `isTransitioning` tells whether a tab is flying between its thumbnail and its page.
+  - `pageShown` is a `ValueListenable<double>` owned by the controller. It follows the zoom, including reversals, clamped between 0 on the grid and 1 on the pages. When two tabs fly at once, it follows the more visible page.
   - It's a `ChangeNotifier`, and also has typed listeners for each kind of change.
 - **TabTransition**: How long an animation takes, and how it eases. The controller's `transition` sets it for expanding and collapsing, its `addRemoveTransition` for adding and removing tabs, and its `scrollTransition` for scrolling to a tab. The widget's `thumbnailsMotion` sets it for thumbnails moving in the grid. `TabTransition.spring` makes one that tabs expand and collapse on as on a spring.
 - **TabHero**: A part of a tab, such as its title, that flies on its own between the tab's thumbnail and its page.
@@ -315,6 +318,15 @@ TabOverview<Document>.builder(
   ),
 )
 ```
+
+The bars in `layoutBuilder` sit below flying thumbnails. Use
+`gridForegroundBuilder` for controls that should appear above them and their
+`TabHero`s. For example, position bars at the top and bottom of a `Stack`,
+leaving the space between them open to taps and drags on the grid.
+
+Both layers stay mounted, zoom and fade with the grid, and accept input only
+when the grid has settled. The foreground also fades out as the page appears
+and stays hidden while the page is pulled.
 
 Use `trailingThumbnailCount` and `trailingThumbnailBuilder` for extra cells after the tabs, starting in any free space in the last row. They share the grid's scrolling and padding, even with no tabs. The builder's index starts at zero among the extra cells. These widgets handle their own taps and have no page, close button or reorder gesture.
 
@@ -410,7 +422,9 @@ To fly a `HeroHere` between a tab's page and a sibling, put one `HeroHereSwitche
 
 With `pullToCollapse: true`, the expanded tab can be pulled down to collapse it, as in hero_here's show details example. It's pulled by a drag on a part of it outside its scroll views, such as an app bar above a list, or anywhere on a tab without one. A drag that starts in a vertical scroll view never pulls the tab, whatever the pointer: it scrolls the view, unless the view doesn't scroll with that pointer, as a list doesn't with a mouse by default. So a list never pulls its tab, whether it's at its top or, as a chat's list is, at its bottom. As it's pulled, the tab shrinks and its corners round toward `thumbnailDecoration`'s. Let go once it's pulled 50 pixels, or while it moves down fast, and it collapses into its thumbnail from where it is, at the speed it had. Otherwise it goes back.
 
-It's off by default. `topBarBuilder` builds a fixed header over each page, or over the grid when the tab is null. A page header moves with its page during a pull. A sibling can follow the downward drag and return with `controller.pagePull`.
+It's off by default. `topBarBuilder` builds a fixed header over each page. A page header moves with its page during a pull. A sibling can follow the downward drag and return with `controller.pagePull`.
+
+By default, `topBarBuilder` also gets a null tab to build a fixed header over the grid, below flying thumbnails. With `gridForegroundBuilder`, `topBarBuilder` builds only page headers.
 
 For custom motion, `pullGeometry` receives the signed drag in logical pixels (positive down, negative for a lift) and the page height. Return the page's scale and vertical offset. The default behavior needs no callback.
 
