@@ -89,6 +89,16 @@ class _PullToCollapseState<T> extends State<_PullToCollapse<T>>
   void initState() {
     super.initState();
     entry.setPageLift = _setPageLift;
+    entry.resetPagePull = _resetPagePull;
+  }
+
+  // The page survived its collapse. Neither the old finger nor a sibling
+  // drives it now. Resetting the distance also stops any return animation.
+  void _resetPagePull() {
+    _dragging = false;
+    _collapsing = false;
+    entry.pageLift = 0;
+    _distance.value = 0;
   }
 
   // A sibling gesture drives the same layout around all the page's heroes.
@@ -103,6 +113,7 @@ class _PullToCollapseState<T> extends State<_PullToCollapse<T>>
   @override
   void dispose() {
     entry.setPageLift = null;
+    entry.resetPagePull = null;
     entry.pageLift = 0;
     _distance.dispose();
     // After the frame: the page goes as the overview builds, when the grid,

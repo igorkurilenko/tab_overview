@@ -81,6 +81,6 @@ abstract interface class _PagesView {
     required Curve curve,
   });
 
-  /// Builds the pages again, for the tabs as they are now.
-  void stateChanged();
+  /// Rebuilds the pages after a change to the tabs from [index] onwards.
+  void tabsChanged(int index);
 }

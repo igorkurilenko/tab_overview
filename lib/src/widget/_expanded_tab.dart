@@ -142,9 +142,31 @@ class _ExpandedTabState<T> extends State<_ExpandedTab<T>>
   // a scroll to a page past it would then stop short, and the view would
   // report the page it stopped at, making that tab active.
   @override
-  void stateChanged() {
+  void tabsChanged(int index) {
+    if (!_current) return;
     setState(() {});
     _renderPages?.markNeedsLayout();
+
+    final progress = controller.pageProgress.value;
+    if (progress != null && progress.isCanceled) {
+      // A change beyond the return path needn't stop the animation.
+      if (index > max(progress.settledIndex, progress.page.ceil())) return;
+
+      // The active tab may still be across the midpoint. If the pages
+      // shifted, finish at the origin by identity, even if PageView already
+      // reported that page number for a different tab.
+      final origin = model.indexOfTab(progress.settledTab);
+      if (origin >= 0) {
+        controller._setActiveTab(progress.settledTab);
+        // An active-tab listener can make a new selection of its own.
+        if (controller.pageProgress.value == progress) {
+          jumpToPage(origin, canceled: true);
+        }
+        return;
+      }
+    }
+    final active = controller.activeIndex;
+    if (active != null && active >= 0) jumpToPage(active);
   }
 
   // The page view's sliver.

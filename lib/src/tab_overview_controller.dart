@@ -295,18 +295,9 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
     _notifyTabAdded(newTab);
 
     activeTab ??= newTab;
-    _showPagesAtActiveTab();
+    _pages?.tabsChanged(index);
 
     return true;
-  }
-
-  // The pages, if built, for the tabs as they are now, at the active tab's.
-  void _showPagesAtActiveTab() {
-    final pages = _pages;
-    if (!expanded || pages == null) return;
-    final index = activeIndex;
-    if (index != null && index >= 0) pages.jumpToPage(index);
-    pages.stateChanged();
   }
 
   /// Removes [tab], as [removeAt] does, and returns `true`, or returns
@@ -348,8 +339,8 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
         _modeSwitch.collapseRemoved(removed, duration: asked.duration);
       }
       _setActiveTab(_neighbourOfRemovedTabAt(index));
-    } else if (expanded) {
-      _showPagesAtActiveTab();
+    } else {
+      _pages?.tabsChanged(index);
     }
 
     return removedTab;
@@ -417,11 +408,23 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
         // Expanded since the last frame, with no pages to scroll yet.
         expand(tabs[index], duration: asked.duration, curve: asked.curve);
       } else {
+        final progress = _pageProgress.value;
         pages.animateToPage(
           index,
           duration: asked.duration,
           curve: asked.curve,
         );
+        // Flutter sends no ScrollStart when one animation replaces another.
+        // Report the new turn after starting it so a listener can redirect it.
+        if (progress != null &&
+            progress.isCanceled &&
+            progress.isScrolling &&
+            identical(_pages, pages) &&
+            _pageProgress.value == progress) {
+          // A tab listener can start the turn before indices catch up.
+          final origin = _model.indexOfTab(progress.settledTab);
+          if (origin >= 0) _reportPage(origin, scrollingAt: progress.page);
+        }
       }
     } else {
       // Before the overview is built, there's no grid to scroll.
@@ -483,7 +486,7 @@ class TabOverviewController<T> extends ChangeNotifier with _Listeners<T> {
 
   void _reorderTabs(ItemMoves moves) {
     _model.reorderTabs(moves);
-    _showPagesAtActiveTab();
+    _pages?.tabsChanged(0);
     _notifyTabsReordered();
   }
 
