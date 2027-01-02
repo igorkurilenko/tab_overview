@@ -567,6 +567,139 @@ void main() {
     expect(tester.testTextInput.isVisible, isTrue);
   });
 
+  for (final index in [0, 2]) {
+    testWidgets('inserting at $index during cancellation keeps the origin', (
+      tester,
+    ) async {
+      final controller = expanded([1, 2]);
+      await tester.pumpWidget(app(controller, allowPageSwipes: false));
+      final landings = recordLandings(controller);
+      final touch = await drag(tester, bar, -600);
+      await touch.cancel();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      final returning = controller.pageProgress.value!;
+      expect(returning.isCanceled, isTrue);
+      expect(returning.isScrolling, isTrue);
+      expect(returning.settledTab, 1);
+      expect(controller.activeTab, 2);
+
+      // Inserting at the front puts the origin at the page number that
+      // already crossed the midpoint. PageView need not report a change.
+      controller.insert(index, 3);
+      if (index == 2) expect(controller.pageProgress.value, returning);
+      await tester.pumpAndSettle();
+      final origin = controller.tabs.indexOf(1);
+      expect(landings, [origin]);
+      expect(controller.activeTab, 1);
+      expect(controller.pageProgress.value!.settledTab, 1);
+      expect(controller.pageProgress.value!.isCanceled, isTrue);
+      expect(tester.widget<PageView>(pages).controller!.page, origin);
+      expect(find.text('T1').hitTestable(), findsOneWidget);
+    });
+  }
+
+  group('replacing a canceled return', () {
+    Future<TabOverviewController<int>> returning(WidgetTester tester) async {
+      final controller = expanded([0, 1, 2, 3], active: 1);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(app(controller, allowPageSwipes: false));
+      final touch = await drag(tester, bar, -600);
+      await touch.cancel();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 24));
+      final progress = controller.pageProgress.value!;
+      expect(progress.isCanceled, isTrue);
+      expect(progress.isScrolling, isTrue);
+      expect(progress.settledTab, 1);
+      expect(controller.activeTab, 2);
+      return controller;
+    }
+
+    for (final (method, insert) in [
+      ('scrollToTab', false),
+      ('scrollToTab', true),
+      ('expand', true),
+    ]) {
+      testWidgets('$method${insert ? ' then insert' : ''}', (tester) async {
+        final controller = await returning(tester);
+        final progress = controller.pageProgress;
+        final landings = recordLandings(controller);
+        final from = progress.value!.page;
+        final turn = method == 'expand'
+            ? controller.expand
+            : controller.scrollToTab;
+        turn(3, duration: const Duration(milliseconds: 500));
+        final start = progress.value!;
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 24));
+        expect(progress.value!.page, greaterThan(from));
+        expect(progress.value!.settledTab, 1);
+        expect(controller.activeTab, 2);
+
+        if (insert) controller.insert(0, 4);
+        await tester.pumpAndSettle();
+        final tab = insert ? 2 : 3;
+        expect(landings, [controller.tabs.indexOf(tab)]);
+        expect(controller.activeTab, tab);
+        expect(progress.value!.settledTab, tab);
+        expect(progress.value!.isCanceled, isFalse);
+        expect(find.text('T$tab').hitTestable(), findsOneWidget);
+        expect(start.isScrolling, isTrue);
+        expect(start.isCanceled, isFalse);
+      });
+    }
+
+    testWidgets('an instant scroll stays settled', (tester) async {
+      final controller = await returning(tester);
+      final landings = recordLandings(controller);
+      controller.scrollToTab(3, duration: Duration.zero);
+      await tester.pumpAndSettle();
+      expect(landings, [3]);
+      expect(controller.pageProgress.value!.isScrolling, isFalse);
+      expect(controller.pageProgress.value!.isCanceled, isFalse);
+    });
+
+    testWidgets('a progress listener can select another tab', (tester) async {
+      final controller = await returning(tester);
+      final landings = recordLandings(controller);
+      final progress = controller.pageProgress;
+      void select() {
+        final page = progress.value;
+        if (page == null || page.isCanceled || !page.isScrolling) return;
+        progress.removeListener(select);
+        controller.activeTab = 0;
+      }
+
+      progress.addListener(select);
+      controller.scrollToTab(3);
+      await tester.pumpAndSettle();
+      expect(landings, [0]);
+      expect(controller.activeTab, 0);
+      expect(find.text('T0').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('an active tab listener can redirect during removal', (
+      tester,
+    ) async {
+      final controller = await returning(tester);
+      final landings = recordLandings(controller);
+      controller.addActiveTabChangedListener(() {
+        if (controller.activeTab == 1) controller.scrollToTab(2);
+      });
+      controller.remove(0);
+      final start = controller.pageProgress.value!;
+      expect(start.isScrolling, isTrue);
+      expect(start.isCanceled, isFalse);
+      expect(start.settledTab, 1);
+      expect(start.settledIndex, 0);
+      await tester.pumpAndSettle();
+      expect(landings, [1]);
+      expect(controller.activeTab, 2);
+      expect(find.text('T2').hitTestable(), findsOneWidget);
+    });
+  });
+
   testWidgets('a linked cancellation returns to its origin across resizes', (
     tester,
   ) async {

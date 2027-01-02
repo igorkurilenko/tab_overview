@@ -4,6 +4,8 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tab_overview/tab_overview.dart';
 
+import 'support.dart' show pullDown;
+
 const thumbnailDecoration = BoxDecoration(
   borderRadius: BorderRadius.all(Radius.circular(32)),
 );
@@ -319,6 +321,25 @@ void main() {
     await drag.cancel();
     await tester.pumpAndSettle();
     expectExpandedAtFullSize(tester, controller);
+  });
+
+  testWidgets('taking back a page pull restores the page and the next drag', (
+    tester,
+  ) async {
+    final controller = await pumpExpanded(tester);
+    await pullDown(tester, tester.getCenter(page()), [24, 64]);
+    expect(controller.overview, isTrue);
+    expect(tester.getRect(page()).top, greaterThan(0));
+
+    // No intervening grid frame: the same page and recognizer survive.
+    controller.expand(1);
+    await tester.pumpAndSettle();
+    expectExpandedAtFullSize(tester, controller);
+    expect(gridOpacity(tester), 0);
+    expect(controller.pagePull.value, 0);
+    await pull(tester, 150);
+    await tester.pumpAndSettle();
+    expectCollapsed(tester, controller);
   });
 
   testWidgets('taking back a sibling collapse leaves no pull on the page', (

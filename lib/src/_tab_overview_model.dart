@@ -162,6 +162,7 @@ class _TabEntry<T> extends ChangeNotifier {
 
   // Only the mounted page can accept a pull from outside the pager.
   ValueChanged<double>? setPageLift;
+  VoidCallback? resetPagePull;
   double pageLift = 0;
 
   /// The size the grid last laid the tab's thumbnail out at, which a flight

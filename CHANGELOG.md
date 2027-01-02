@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.10.1]
+### Fixed
+- A canceled swipe returns to the original tab even if the tabs change during the animation. A new selection takes precedence.
+- Reopening a page during collapse resets its pull offset.
+
 ## [0.10.0]
 ### Added
 - `gridForegroundBuilder` puts grid controls above zooming thumbnails and their `TabHero`s. The controls fade out as the page appears.

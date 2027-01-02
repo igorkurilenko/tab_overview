@@ -250,10 +250,10 @@ class _ModeSwitch<T> {
     if (entry.flight != null || entry.pageKey.currentContext == null) {
       _controller._flights.ask(entry, flight);
     }
-    // Taking back a collapse in the same frame keeps the original page.
-    // Its sibling has released the drag and won't drive it back to rest.
+    // Taking back a collapse in the same frame keeps the original page
+    // and the pull it would normally discard on disposal.
     if (_controller._pages case final pages?) {
-      entry.setPageLift?.call(0);
+      entry.resetPagePull?.call();
       pages.jumpToPage(_model.indexOfEntry(entry));
     }
 
